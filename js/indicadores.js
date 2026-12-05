@@ -1,4 +1,5 @@
 import { reaisParaCentavos } from './modelo.js';
+import { valorGastoNiltonCentavos } from './reembolso.js';
 import {
   gastosDoDia,
   saldoTotalCentavos,
@@ -51,13 +52,13 @@ export function indicadoresDoCiclo({ lancamentos, gastosPorMes, hojeIso }) {
     lancamentos,
     ciclo.inicio,
     hojeIso < ciclo.fim ? hojeIso : ciclo.fim,
-  ).reduce((acc, l) => acc + l.valorCentavos, 0);
+  ).reduce((acc, l) => acc + valorGastoNiltonCentavos(l, lancamentos), 0);
   const diasDecorridos = Math.max(1, diasAte(ciclo.inicio, hojeIso) + 1);
   const mediaSemanalCentavos = Math.round(gastosCicloAteHoje / (diasDecorridos / 7));
 
   const semana = semanaSegundaADomingo(hojeIso);
   const gastoSemanaCentavos = gastosVariaveisNoPeriodo(lancamentos, semana.inicio, semana.fim).reduce(
-    (acc, l) => acc + l.valorCentavos,
+    (acc, l) => acc + valorGastoNiltonCentavos(l, lancamentos),
     0,
   );
 

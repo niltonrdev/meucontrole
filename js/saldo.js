@@ -1,4 +1,5 @@
 import { CONTAS_PADRAO } from './modelo.js';
+import { valorGastoNiltonCentavos } from './reembolso.js';
 
 /**
  * RN-07: só entrada recebida conta no saldo.
@@ -64,7 +65,7 @@ export function totaisDoPeriodo(lancamentos) {
     if (lancamento.tipo === 'entrada' && lancamento.situacao === 'recebida') {
       entradasCentavos += lancamento.valorCentavos;
     } else if (lancamento.tipo === 'saida' && !lancamento.pagamentoFatura) {
-      saidasCentavos += lancamento.valorCentavos;
+      saidasCentavos += valorGastoNiltonCentavos(lancamento, lancamentos);
     }
   }
   return {
@@ -86,12 +87,12 @@ export function valorReservadoFatura(lancamentos) {
   return Math.max(0, compras - pagos);
 }
 
-export function gastosPorCategoria(lancamentos) {
+export function gastosPorCategoria(lancamentos, todosLancamentos = lancamentos) {
   const mapa = {};
   for (const lancamento of lancamentos || []) {
     if (lancamento.tipo !== 'saida' || lancamento.pagamentoFatura) continue;
     const cat = lancamento.categoria || 'outros';
-    mapa[cat] = (mapa[cat] || 0) + lancamento.valorCentavos;
+    mapa[cat] = (mapa[cat] || 0) + valorGastoNiltonCentavos(lancamento, todosLancamentos);
   }
   return mapa;
 }
@@ -99,7 +100,7 @@ export function gastosPorCategoria(lancamentos) {
 export function gastosDoDia(lancamentos, dataIso) {
   return (lancamentos || [])
     .filter((l) => l.tipo === 'saida' && !l.pagamentoFatura && l.data === dataIso)
-    .reduce((acc, l) => acc + l.valorCentavos, 0);
+    .reduce((acc, l) => acc + valorGastoNiltonCentavos(l, lancamentos), 0);
 }
 
 export function formatarReaisDeCentavos(centavos) {

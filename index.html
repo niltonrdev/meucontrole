@@ -251,6 +251,14 @@
                     <p id="tabelaEntradasVazia" class="text-center text-gray-500 dark:text-gray-400 py-8">Nenhuma entrada registrada.</p>
                 </div>
             </div>
+            <div class="bg-white dark:bg-gray-800 rounded-xl shadow-lg overflow-hidden card border dark:border-gray-700 my-6">
+                <div class="p-6">
+                    <h2 class="text-lg font-semibold mb-2">Reembolsos pendentes</h2>
+                    <p class="text-sm text-gray-600 dark:text-gray-400 mb-4">Quando o dinheiro cair, marque a entrada prevista como recebida na conta em que caiu (padrão BB). Não cadastre uma entrada nova.</p>
+                    <ul id="listaReembolsosPendentes" class="divide-y divide-gray-200 dark:divide-gray-600"></ul>
+                    <p id="reembolsosVazia" class="text-center text-gray-500 py-4">Nenhum reembolso a receber.</p>
+                </div>
+            </div>
 
             <div class="bg-white dark:bg-gray-800 rounded-xl shadow-lg overflow-hidden card border dark:border-gray-700 my-6">
                 <div class="p-6">
@@ -279,6 +287,11 @@
                         <div>
                             <label for="saidaDescricao" class="block text-sm font-medium">Descrição</label>
                             <input type="text" id="saidaDescricao" placeholder="Ex: Almoço" class="mt-1 block w-full rounded-md h-10 px-3">
+                        </div>
+                        <div>
+                            <label for="saidaReembolso" class="block text-sm font-medium">Reembolso a receber (opcional)</label>
+                            <input type="number" id="saidaReembolso" step="0.01" min="0" placeholder="0,00" class="mt-1 block w-full rounded-md h-10 px-3">
+                            <p class="text-xs text-gray-500 mt-1">Até o total do gasto. Só a sua parte (total − a receber) entra nas categorias, na semana e na meta. Gera uma entrada prevista (conta BB).</p>
                         </div>
                         <div class="md:col-span-2 flex items-center gap-2">
                             <input type="checkbox" id="saidaPagamentoFatura" class="h-5 w-5 rounded">
@@ -319,6 +332,7 @@
                         <h3 id="detalheSaidaTitulo" class="font-semibold mb-2"></h3>
                         <p id="detalheSaidaResumo" class="text-sm text-gray-600 dark:text-gray-400 mb-2"></p>
                         <ul id="detalheSaidaItens" class="text-sm space-y-1"></ul>
+                        <div id="detalheSaidaReembolso" class="mt-3 text-sm space-y-2"></div>
                     </div>
                 </div>
             </div>

@@ -8,13 +8,14 @@ import {
   semanasEncerradasDoCiclo,
 } from './ciclo.js';
 import { fixosAPagarNoCicloCentavos, gastosVariaveisNoPeriodo } from './indicadores.js';
+import { valorGastoNiltonCentavos } from './reembolso.js';
 
 function lancamentosAte(lancamentos, dataIso) {
   return (lancamentos || []).filter((l) => l.data <= dataIso);
 }
 
-export function tresMaioresCategorias(lancamentos) {
-  const mapa = gastosPorCategoria(lancamentos);
+export function tresMaioresCategorias(lancamentos, todosLancamentos = lancamentos) {
+  const mapa = gastosPorCategoria(lancamentos, todosLancamentos);
   return Object.entries(mapa)
     .map(([id, centavos]) => ({
       id,
@@ -42,7 +43,10 @@ export function resumoDaSemana({ lancamentos, gastosPorMes, domingoIso }) {
     diasAtePagamento > 0 ? Math.round(numerador / diasAtePagamento) : numerador;
   const metaSemanaCentavos = disponivelPorDiaCentavos * 7;
   const gastosSemana = gastosVariaveisNoPeriodo(lancamentos, semana.inicio, semana.fim);
-  const gastoSemanaCentavos = gastosSemana.reduce((acc, l) => acc + l.valorCentavos, 0);
+  const gastoSemanaCentavos = gastosSemana.reduce(
+    (acc, l) => acc + valorGastoNiltonCentavos(l, lancamentos),
+    0,
+  );
   const diferencaMetaCentavos = gastoSemanaCentavos - metaSemanaCentavos;
   return {
     semana,
@@ -56,7 +60,7 @@ export function resumoDaSemana({ lancamentos, gastosPorMes, domingoIso }) {
     gastoSemanaCentavos,
     diferencaMetaCentavos,
     acimaDaMeta: gastoSemanaCentavos > metaSemanaCentavos,
-    categorias: tresMaioresCategorias(gastosSemana),
+    categorias: tresMaioresCategorias(gastosSemana, lancamentos),
   };
 }
 

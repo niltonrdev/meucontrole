@@ -48,6 +48,15 @@ import {
 } from './modelo.js';
 import { formatarReaisDeCentavos, gastosPorCategoria, saldosPorConta, valorReservadoFatura } from './saldo.js';
 import { lancamentosParaGravar, previewImportacao } from './importacao.js';
+import {
+  criarEntradaReembolsoPrevista,
+  entradaReembolsoDoGasto,
+  idEntradaReembolso,
+  reembolsosPendentes,
+  validarValorReembolso,
+  valorAReceberCentavos,
+  valorGastoNiltonCentavos,
+} from './reembolso.js';
 
 // Configuração pública do Firebase Web (já usada em produção; não é um segredo de servidor).
 const firebaseConfig = {
@@ -813,7 +822,15 @@ function initialize() {
           <td class="table-cell text-sm">${escapeHtmlAttr(saida.descricao || '')}</td>
           <td class="table-cell text-sm">${saida.pagamentoFatura ? 'Fatura (não é gasto)' : nomeCategoria(saida.categoria)}</td>
           <td class="table-cell text-sm">${saida.pagamentoFatura ? 'Pagamento da fatura' : nomeForma(saida.formaPagamento)}</td>
-          <td class="table-cell text-sm">${formatarReaisDeCentavos(saida.valorCentavos)}</td>
+          <td class="table-cell text-sm">${
+            saida.pagamentoFatura
+              ? formatarReaisDeCentavos(saida.valorCentavos)
+              : `${formatarReaisDeCentavos(valorGastoNiltonCentavos(saida, lancamentos))}${
+                  valorAReceberCentavos(saida, lancamentos)
+                    ? ` <span class="text-xs text-gray-500">(de ${formatarReaisDeCentavos(saida.valorCentavos)})</span>`
+                    : ''
+                }`
+          }</td>
           <td class="table-cell text-center">
             <button type="button" class="saida-excluir text-red-500 text-sm" data-id="${saida.id}">Excluir</button>
           </td>`;
@@ -821,13 +838,40 @@ function initialize() {
         tr.dataset.id = saida.id;
         tbody.appendChild(tr);
       });
-      const porCat = gastosPorCategoria(gastos);
+      const porCat = gastosPorCategoria(gastos, lancamentos);
       totaisEl.innerHTML = CATEGORIAS.map((c) =>
         porCat[c.id]
           ? `<span class="px-2 py-1 rounded bg-gray-100 dark:bg-gray-700">${c.nome}: ${formatarReaisDeCentavos(porCat[c.id])}</span>`
           : '',
       ).join('');
       renderizarTransferencias();
+      renderizarReembolsosPendentes();
+    };
+
+    const renderizarReembolsosPendentes = () => {
+      const lista = document.getElementById('listaReembolsosPendentes');
+      const vazia = document.getElementById('reembolsosVazia');
+      if (!lista) return;
+      const pendentes = reembolsosPendentes(lancamentos).sort((a, b) =>
+        String(b.data).localeCompare(String(a.data)),
+      );
+      lista.innerHTML = '';
+      vazia.style.display = pendentes.length === 0 ? 'block' : 'none';
+      const opcoesConta = CONTAS_PADRAO.map(
+        (c) => `<option value="${c.id}" ${c.id === 'bb' ? 'selected' : ''}>${c.nome}</option>`,
+      ).join('');
+      pendentes.forEach((entrada) => {
+        const li = document.createElement('li');
+        li.className = 'py-3 flex flex-wrap items-center justify-between gap-2 text-sm';
+        li.innerHTML = `<span>${entrada.data} · ${escapeHtmlAttr(entrada.descricao || 'Reembolso')} · ${formatarReaisDeCentavos(entrada.valorCentavos)}</span>
+          <span class="flex items-center gap-2">
+            <select class="reemb-conta rounded-md h-9 px-2" data-id="${entrada.id}" aria-label="Conta em que caiu">${opcoesConta}</select>
+            <button type="button" class="reemb-receber text-indigo-600 font-semibold" data-id="${entrada.id}">Marcar como recebido</button>
+          </span>`;
+        const select = li.querySelector('select');
+        if (select) select.value = entrada.contaId || 'bb';
+        lista.appendChild(li);
+      });
     };
 
     const renderizarTransferencias = () => {
@@ -1000,6 +1044,22 @@ function initialize() {
         mostrarErroEntrada(erro.message || 'Não foi possível salvar a entrada.');
       }
     };
+
+    document.getElementById('listaReembolsosPendentes')?.addEventListener('click', async (event) => {
+      const botao = event.target.closest('.reemb-receber');
+      if (!botao) return;
+      const id = botao.dataset.id;
+      const atual = lancamentos.find((l) => l.id === id);
+      if (!atual) return;
+      const contaId = botao.parentElement?.querySelector('.reemb-conta')?.value || atual.contaId || 'bb';
+      try {
+        await persistirLancamento({ ...atual, situacao: 'recebida', contaId });
+        if (!userId) renderizarEntradas();
+      } catch (erro) {
+        console.error(erro);
+        alert('Não foi possível marcar o reembolso como recebido.');
+      }
+    });
 
     tabelaEntradas.addEventListener('click', async (event) => {
       const botaoSit = event.target.closest('.entrada-situacao');
@@ -1231,21 +1291,39 @@ function initialize() {
       if (!painel || !saida) return;
       painel.classList.remove('hidden');
       titulo.textContent = saida.descricao || 'Gasto';
-      resumo.textContent = `${saida.data} · ${formatarReaisDeCentavos(saida.valorCentavos)}`;
+      const aReceber = valorAReceberCentavos(saida, lancamentos);
+      const parte = valorGastoNiltonCentavos(saida, lancamentos);
+      resumo.textContent = saida.pagamentoFatura
+        ? `${saida.data} · ${formatarReaisDeCentavos(saida.valorCentavos)}`
+        : `${saida.data} · total ${formatarReaisDeCentavos(saida.valorCentavos)} · sua parte ${formatarReaisDeCentavos(parte)}${aReceber ? ` · a receber ${formatarReaisDeCentavos(aReceber)}` : ''}`;
       lista.innerHTML = '';
       const itens = Array.isArray(saida.itens) ? saida.itens : [];
       if (itens.length === 0) {
         const li = document.createElement('li');
         li.textContent = 'Este gasto não tem itens.';
         lista.appendChild(li);
+      } else {
+        itens.forEach((item) => {
+          const li = document.createElement('li');
+          const chave = chaveCanonico(item.nome, allData.itemAliases || {});
+          li.innerHTML = `<button type="button" class="item-do-gasto text-indigo-600 font-semibold" data-chave="${escapeHtmlAttr(chave)}">${escapeHtmlAttr(item.nome)}: ${formatarReaisDeCentavos(item.valor)}</button>`;
+          lista.appendChild(li);
+        });
+      }
+      const blocoReemb = document.getElementById('detalheSaidaReembolso');
+      if (!blocoReemb || saida.pagamentoFatura) {
+        if (blocoReemb) blocoReemb.innerHTML = '';
         return;
       }
-      itens.forEach((item) => {
-        const li = document.createElement('li');
-        const chave = chaveCanonico(item.nome, allData.itemAliases || {});
-        li.innerHTML = `<button type="button" class="item-do-gasto text-indigo-600 font-semibold" data-chave="${escapeHtmlAttr(chave)}">${escapeHtmlAttr(item.nome)}: ${formatarReaisDeCentavos(item.valor)}</button>`;
-        lista.appendChild(li);
-      });
+      const entrada = entradaReembolsoDoGasto(saida, lancamentos);
+      const recebida = entrada?.situacao === 'recebida';
+      blocoReemb.innerHTML = `
+        <p class="font-medium">Reembolso a receber</p>
+        <p class="text-xs text-gray-500">${recebida ? 'Já marcado como recebido — não cadastre outra entrada.' : 'Opcional. Valor até o total. Gera ou atualiza a entrada prevista vinculada.'}</p>
+        <div class="flex flex-wrap gap-2 items-end">
+          <input type="number" id="detalheReembolsoValor" step="0.01" min="0" class="rounded-md h-10 px-3 w-36" ${recebida ? 'disabled' : ''} value="${entrada ? (entrada.valorCentavos / 100).toFixed(2) : ''}">
+          ${recebida ? '' : `<button type="button" id="detalheReembolsoSalvar" class="text-indigo-600 font-semibold" data-id="${saida.id}">Salvar reembolso</button>`}
+        </div>`;
     };
 
     const adicionarSaida = async () => {
@@ -1276,6 +1354,27 @@ function initialize() {
         return;
       }
       const itens = lerItensDoFormulario();
+      const reembBruto = document.getElementById('saidaReembolso')?.value.trim();
+      let reembolsoCentavos = 0;
+      if (reembBruto) {
+        const n = parseFloat(reembBruto.replace(',', '.'));
+        if (!Number.isFinite(n) || n < 0) {
+          mostrarErroSaida('Informe um valor de reembolso válido.');
+          return;
+        }
+        reembolsoCentavos = reaisParaCentavos(n);
+        if (reembolsoCentavos > 0 && pagamentoFatura) {
+          mostrarErroSaida('pagamento da fatura não tem reembolso a receber.');
+          return;
+        }
+        if (reembolsoCentavos > 0) {
+          const erroReemb = validarValorReembolso(reaisParaCentavos(valor), reembolsoCentavos);
+          if (erroReemb) {
+            mostrarErroSaida(erroReemb);
+            return;
+          }
+        }
+      }
       try {
         const lancamento = criarLancamento({
           tipo: 'saida',
@@ -1286,14 +1385,25 @@ function initialize() {
           formaPagamento,
           descricao: descricao || (pagamentoFatura ? 'Pagamento da fatura' : nomeCategoria(categoria)),
           pagamentoFatura,
+          reembolsoAReceber: reembolsoCentavos > 0,
           ...(itens.length > 0 ? { itens } : {}),
         });
         await persistirLancamento(lancamento);
+        if (reembolsoCentavos > 0) {
+          await persistirLancamento(
+            criarEntradaReembolsoPrevista({
+              saida: lancamento,
+              valorAReceberCentavos: reembolsoCentavos,
+              contaId: 'bb',
+            }),
+          );
+        }
         document.getElementById('saidaValor').value = '';
         document.getElementById('saidaDescricao').value = '';
         document.getElementById('saidaCategoria').value = '';
         document.getElementById('saidaForma').value = '';
         document.getElementById('saidaPagamentoFatura').checked = false;
+        if (document.getElementById('saidaReembolso')) document.getElementById('saidaReembolso').value = '';
         limparItensDoFormulario();
       } catch (erro) {
         mostrarErroSaida(erro.message || 'Não foi possível salvar o gasto.');
@@ -1312,15 +1422,74 @@ function initialize() {
       if (!botao) return;
       botao.closest('.item-saida')?.remove();
     });
+    document.getElementById('detalheSaida')?.addEventListener('click', async (event) => {
+      const botao = event.target.closest('#detalheReembolsoSalvar');
+      if (!botao) return;
+      const saida = lancamentos.find((l) => l.id === botao.dataset.id);
+      if (!saida) return;
+      const bruto = document.getElementById('detalheReembolsoValor')?.value.trim();
+      const n = bruto ? parseFloat(bruto.replace(',', '.')) : 0;
+      if (!Number.isFinite(n) || n < 0) {
+        alert('Informe um valor de reembolso válido.');
+        return;
+      }
+      const centavos = reaisParaCentavos(n);
+      try {
+        if (centavos === 0) {
+          const existente = entradaReembolsoDoGasto(saida, lancamentos);
+          if (existente?.situacao === 'recebida') {
+            alert('Esse reembolso já foi recebido; não remova a entrada.');
+            return;
+          }
+          const idReemb = idEntradaReembolso(saida.id);
+          if (userId) {
+            if (existente) await deleteDoc(doc(db, COLECAO_USUARIOS, userId, SUBCOLECAO_LANCAMENTOS, idReemb));
+            await persistirLancamento({ ...saida, reembolsoAReceber: false });
+          } else {
+            lancamentos = lancamentos.filter((l) => l.id !== idReemb);
+            await persistirLancamento({ ...saida, reembolsoAReceber: false });
+          }
+        } else {
+          const erroReemb = validarValorReembolso(saida.valorCentavos, centavos);
+          if (erroReemb) {
+            alert(erroReemb);
+            return;
+          }
+          const existente = entradaReembolsoDoGasto(saida, lancamentos);
+          if (existente?.situacao === 'recebida') {
+            alert('Esse reembolso já foi recebido; não altere o valor por aqui.');
+            return;
+          }
+          await persistirLancamento({ ...saida, reembolsoAReceber: true });
+          await persistirLancamento(
+            criarEntradaReembolsoPrevista({
+              saida,
+              valorAReceberCentavos: centavos,
+              contaId: existente?.contaId || 'bb',
+            }),
+          );
+        }
+        if (!userId) renderizarEntradas();
+        mostrarDetalheSaida(lancamentos.find((l) => l.id === saida.id));
+      } catch (erro) {
+        console.error(erro);
+        alert('Não foi possível salvar o reembolso.');
+      }
+    });
+
     document.getElementById('tabelaSaidas').addEventListener('click', async (event) => {
       const botao = event.target.closest('.saida-excluir');
       if (botao) {
         const id = botao.dataset.id;
         if (!confirm('Excluir este gasto?')) return;
+        const idReemb = idEntradaReembolso(id);
         try {
-          if (userId) await deleteDoc(doc(db, COLECAO_USUARIOS, userId, SUBCOLECAO_LANCAMENTOS, id));
-          else {
-            lancamentos = lancamentos.filter((l) => l.id !== id);
+          if (userId) {
+            await deleteDoc(doc(db, COLECAO_USUARIOS, userId, SUBCOLECAO_LANCAMENTOS, id));
+            const reemb = lancamentos.find((l) => l.id === idReemb);
+            if (reemb) await deleteDoc(doc(db, COLECAO_USUARIOS, userId, SUBCOLECAO_LANCAMENTOS, idReemb));
+          } else {
+            lancamentos = lancamentos.filter((l) => l.id !== id && l.id !== idReemb);
             renderizarEntradas();
           }
           document.getElementById('detalheSaida')?.classList.add('hidden');
