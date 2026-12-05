@@ -102,6 +102,29 @@
                 </div>
             </div>
             <p class="text-xs text-gray-500 text-center">A meta da semana é o disponível por dia vezes 7, para chegar ao pagamento sem estar devendo.</p>
+            <div class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700 mt-6">
+                <h2 class="text-lg font-semibold mb-2">Total por item</h2>
+                <p class="text-xs text-gray-500 mb-3">O total segue a visão aberta. Maiúsculas, acentos, espaços e plural simples não separam o item. Nome parecido só junta se você confirmar.</p>
+                <div class="flex flex-wrap gap-2 mb-3" id="visaoItensBotoes">
+                    <button type="button" data-visao="semana" class="visao-item-btn px-3 py-1 rounded-md text-sm font-semibold">Semana (seg–dom)</button>
+                    <button type="button" data-visao="ciclo" class="visao-item-btn px-3 py-1 rounded-md text-sm font-semibold">Ciclo</button>
+                    <button type="button" data-visao="mes" class="visao-item-btn px-3 py-1 rounded-md text-sm font-semibold">Mês</button>
+                </div>
+                <p id="visaoItensPeriodo" class="text-sm text-gray-500 mb-3"></p>
+                <ul id="listaTotaisItens" class="divide-y divide-gray-100 dark:divide-gray-700"></ul>
+                <p id="listaTotaisItensVazia" class="text-sm text-gray-500 hidden">Nenhum item nesta visão.</p>
+                <div id="detalheItem" class="hidden mt-4 p-4 rounded-lg border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-900/40">
+                    <h3 id="detalheItemTitulo" class="font-semibold"></h3>
+                    <p id="detalheItemTotal" class="text-sm mt-1"></p>
+                    <ul id="detalheItemCompras" class="text-sm space-y-1 mt-2"></ul>
+                    <div class="mt-3 flex flex-wrap gap-2 items-center">
+                        <label for="juntarItemSelect" class="text-sm">Juntar com</label>
+                        <select id="juntarItemSelect" class="form-input"></select>
+                        <button type="button" id="juntarItemBtn" class="px-3 py-1 rounded-md text-sm font-semibold bg-indigo-600 text-white">Confirmar junção</button>
+                    </div>
+                    <p class="text-xs text-gray-500 mt-2">Variações como “gatorade 500ml” ficam em item novo até você dizer que é o mesmo.</p>
+                </div>
+            </div>
         </div>
 
         <div id="painelLancamentos" class="hidden">

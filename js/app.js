@@ -17,6 +17,7 @@ import {
 import { formatarMesAno, partesDataSaoPaulo, chaveMes, somarMeses, dataIsoSaoPaulo } from './fuso.js';
 import { cicloDoSalario } from './ciclo.js';
 import { indicadoresDoCiclo } from './indicadores.js';
+import { aliasesAposJuncao, chaveCanonico, periodoDaVisaoAberta, totaisPorItem } from './itens.js';
 import {
   aplicarMigracaoConfirmada,
   avancarParcelasNoDocumento,
@@ -106,6 +107,8 @@ let unsubscribe;
 let unsubscribeLancamentos;
 let hasUnsavedChanges = false;
 let abaAtual = 'ciclo';
+let visaoItensTipo = 'semana';
+let itemAbertoChave = null;
 let renderizarEntradas = () => {};
 
 const formatarDataBr = (iso) => {
@@ -143,6 +146,83 @@ function renderizarCiclo() {
     diffEl.classList.add('hidden');
     card.classList.remove('ring-2', 'ring-red-500');
   }
+  renderizarTotaisItens();
+}
+
+function periodoItensAtual() {
+  const hojeIso = dataIsoSaoPaulo();
+  return periodoDaVisaoAberta(visaoItensTipo, {
+    hojeIso,
+    year: visaoMes.year,
+    month: visaoMes.month,
+  });
+}
+
+function gruposItensAtual() {
+  return totaisPorItem(lancamentos, {
+    ...periodoItensAtual(),
+    aliases: allData.itemAliases || {},
+  });
+}
+
+function renderizarTotaisItens() {
+  const lista = document.getElementById('listaTotaisItens');
+  const vazia = document.getElementById('listaTotaisItensVazia');
+  const periodoEl = document.getElementById('visaoItensPeriodo');
+  if (!lista || !vazia || !periodoEl) return;
+  const periodo = periodoItensAtual();
+  const rotulo =
+    visaoItensTipo === 'semana' ? 'Semana' : visaoItensTipo === 'ciclo' ? 'Ciclo' : 'Mês';
+  periodoEl.textContent = `${rotulo}: ${formatarDataBr(periodo.inicio)} a ${formatarDataBr(periodo.fim)}`;
+  document.querySelectorAll('.visao-item-btn').forEach((btn) => {
+    const ativa = btn.dataset.visao === visaoItensTipo;
+    btn.className = `${ativa ? 'tab-ativa' : 'tab-inativa'} visao-item-btn px-3 py-1 rounded-md text-sm font-semibold`;
+  });
+  const grupos = gruposItensAtual();
+  lista.innerHTML = '';
+  vazia.classList.toggle('hidden', grupos.length > 0);
+  grupos.forEach((grupo) => {
+    const li = document.createElement('li');
+    li.innerHTML = `<button type="button" class="item-total-btn w-full text-left py-2 flex justify-between gap-2" data-chave="${escapeHtmlAttr(grupo.chave)}">
+      <span>${escapeHtmlAttr(grupo.nome)}</span>
+      <span class="font-semibold">${formatarReaisDeCentavos(grupo.totalCentavos)}</span>
+    </button>`;
+    lista.appendChild(li);
+  });
+  if (itemAbertoChave) {
+    const ainda = grupos.find((g) => g.chave === itemAbertoChave);
+    if (ainda) mostrarDetalheItem(ainda.chave);
+    else {
+      itemAbertoChave = null;
+      document.getElementById('detalheItem')?.classList.add('hidden');
+    }
+  }
+}
+
+function mostrarDetalheItem(chave) {
+  const grupos = gruposItensAtual();
+  const grupo = grupos.find((g) => g.chave === chave);
+  const painel = document.getElementById('detalheItem');
+  const select = document.getElementById('juntarItemSelect');
+  if (!painel || !grupo) return;
+  itemAbertoChave = chave;
+  painel.classList.remove('hidden');
+  document.getElementById('detalheItemTitulo').textContent = grupo.nome;
+  document.getElementById('detalheItemTotal').textContent =
+    `Total na visão aberta: ${formatarReaisDeCentavos(grupo.totalCentavos)}`;
+  const ul = document.getElementById('detalheItemCompras');
+  ul.innerHTML = '';
+  grupo.compras.forEach((compra) => {
+    const li = document.createElement('li');
+    li.textContent = `${formatarDataBr(compra.data)} · ${compra.nome}: ${formatarReaisDeCentavos(compra.valorCentavos)}`;
+    ul.appendChild(li);
+  });
+  select.innerHTML = grupos
+    .filter((g) => g.chave !== grupo.chave)
+    .map((g) => `<option value="${escapeHtmlAttr(g.chave)}">${escapeHtmlAttr(g.nome)}</option>`)
+    .join('');
+  select.disabled = select.options.length === 0;
+  document.getElementById('juntarItemBtn').disabled = select.disabled;
 }
 
 const getMonthKey = () => chaveMes(visaoMes.year, visaoMes.month);
@@ -733,6 +813,32 @@ function initialize() {
       }
     });
 
+    document.getElementById('visaoItensBotoes')?.addEventListener('click', (event) => {
+      const btn = event.target.closest('.visao-item-btn');
+      if (!btn) return;
+      visaoItensTipo = btn.dataset.visao;
+      renderizarTotaisItens();
+    });
+    document.getElementById('listaTotaisItens')?.addEventListener('click', (event) => {
+      const btn = event.target.closest('.item-total-btn');
+      if (!btn) return;
+      mostrarDetalheItem(btn.dataset.chave);
+    });
+    document.getElementById('juntarItemBtn')?.addEventListener('click', () => {
+      const select = document.getElementById('juntarItemSelect');
+      if (!itemAbertoChave || !select?.value) return;
+      allData.itemAliases = aliasesAposJuncao(allData.itemAliases || {}, itemAbertoChave, select.value);
+      itemAbertoChave = chaveCanonico(itemAbertoChave, allData.itemAliases);
+      renderizarTotaisItens();
+      showSaveButton();
+      if (userId) handleSaveChanges();
+    });
+    document.getElementById('detalheSaidaItens')?.addEventListener('click', (event) => {
+      const btn = event.target.closest('.item-do-gasto');
+      if (!btn) return;
+      mostrarAba('ciclo');
+      mostrarDetalheItem(btn.dataset.chave);
+    });
     tabCiclo.addEventListener('click', () => mostrarAba('ciclo'));
     tabLancamentos.addEventListener('click', () => mostrarAba('lancamentos'));
     tabFixos.addEventListener('click', () => mostrarAba('fixos'));
@@ -799,7 +905,8 @@ function initialize() {
       }
       itens.forEach((item) => {
         const li = document.createElement('li');
-        li.textContent = `${item.nome}: ${formatarReaisDeCentavos(item.valor)}`;
+        const chave = chaveCanonico(item.nome, allData.itemAliases || {});
+        li.innerHTML = `<button type="button" class="item-do-gasto text-indigo-600 font-semibold" data-chave="${escapeHtmlAttr(chave)}">${escapeHtmlAttr(item.nome)}: ${formatarReaisDeCentavos(item.valor)}</button>`;
         lista.appendChild(li);
       });
     };
