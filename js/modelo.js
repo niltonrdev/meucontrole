@@ -146,6 +146,15 @@ export function validarLancamento(lancamento) {
     }
     if (lancamento.valorCentavos <= 0) return 'valor da entrada deve ser maior que zero.';
   }
+  if (lancamento.tipo === 'saida' && !lancamento.pagamentoFatura) {
+    if (!lancamento.categoria || !CATEGORIA_IDS.includes(lancamento.categoria)) {
+      return 'informe a categoria (comida fora, mercado, transporte, lazer ou outros).';
+    }
+    if (!lancamento.formaPagamento || !FORMA_PAGAMENTO_IDS.includes(lancamento.formaPagamento)) {
+      return 'informe a forma de pagamento (débito/Pix BB ou crédito Mercado Pago).';
+    }
+    if (lancamento.valorCentavos <= 0) return 'valor do gasto deve ser maior que zero.';
+  }
   if (lancamento.situacao !== undefined && lancamento.tipo !== 'entrada') {
     return 'situação só se aplica a entradas.';
   }

@@ -106,7 +106,7 @@ describe('lançamentos tipados (RN-01)', () => {
       valorCentavos: 4500,
       contaId: 'bb',
       categoria: 'comida_fora',
-      formaPagamento: 'débito',
+      formaPagamento: 'debito_pix_bb',
       descricao: 'almoço',
       reembolsoAReceber: true,
       itens: [{ nome: 'prato', valor: 4000 }, { nome: 'suco', valor: 500 }],
@@ -169,5 +169,24 @@ describe('lançamentos tipados (RN-01)', () => {
     assert.ok(TIPOS_LANCAMENTO.includes('ajuste'));
     assert.ok(CATEGORIA_IDS.includes('lazer'));
     assert.equal(CONTAS_PADRAO.length, 3);
+  });
+
+  it('não grava saída sem categoria ou sem forma de pagamento (US-02)', () => {
+    const base = {
+      id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+      tipo: 'saida',
+      data: '2026-11-10',
+      valorCentavos: 3200,
+      contaId: 'bb',
+      formaPagamento: '',
+      descricao: 'almoço',
+      reembolsoAReceber: false,
+      categoria: 'comida_fora',
+    };
+    assert.match(validarLancamento({ ...base, categoria: 'comida_fora', formaPagamento: '' }), /forma de pagamento/i);
+    assert.match(
+      validarLancamento({ ...base, categoria: undefined, formaPagamento: 'debito_pix_bb' }),
+      /categoria/i,
+    );
   });
 });

@@ -5,9 +5,12 @@ import { CONTAS_PADRAO } from './modelo.js';
  * Transferências, fatura e saídas entram nos PRs seguintes.
  */
 export function efeitoNoSaldoDaConta(lancamento, contaId) {
-  if (!lancamento || lancamento.contaId !== contaId) return 0;
-  if (lancamento.tipo === 'entrada' && lancamento.situacao === 'recebida') {
+  if (!lancamento) return 0;
+  if (lancamento.tipo === 'entrada' && lancamento.situacao === 'recebida' && lancamento.contaId === contaId) {
     return lancamento.valorCentavos;
+  }
+  if (lancamento.tipo === 'saida' && lancamento.contaId === contaId) {
+    return -lancamento.valorCentavos;
   }
   return 0;
 }
@@ -19,6 +22,9 @@ export function saldosPorConta(lancamentos, contas = CONTAS_PADRAO) {
     if (lancamento.tipo === 'entrada' && lancamento.situacao === 'recebida') {
       if (mapa[lancamento.contaId] === undefined) mapa[lancamento.contaId] = 0;
       mapa[lancamento.contaId] += lancamento.valorCentavos;
+    } else if (lancamento.tipo === 'saida') {
+      if (mapa[lancamento.contaId] === undefined) mapa[lancamento.contaId] = 0;
+      mapa[lancamento.contaId] -= lancamento.valorCentavos;
     }
   }
   return mapa;
@@ -35,6 +41,8 @@ export function totaisDoPeriodo(lancamentos) {
   for (const lancamento of lancamentos || []) {
     if (lancamento.tipo === 'entrada' && lancamento.situacao === 'recebida') {
       entradasCentavos += lancamento.valorCentavos;
+    } else if (lancamento.tipo === 'saida') {
+      saidasCentavos += lancamento.valorCentavos;
     }
   }
   return {
@@ -42,6 +50,22 @@ export function totaisDoPeriodo(lancamentos) {
     saidasCentavos,
     resultadoCentavos: entradasCentavos - saidasCentavos,
   };
+}
+
+export function gastosPorCategoria(lancamentos) {
+  const mapa = {};
+  for (const lancamento of lancamentos || []) {
+    if (lancamento.tipo !== 'saida') continue;
+    const cat = lancamento.categoria || 'outros';
+    mapa[cat] = (mapa[cat] || 0) + lancamento.valorCentavos;
+  }
+  return mapa;
+}
+
+export function gastosDoDia(lancamentos, dataIso) {
+  return (lancamentos || [])
+    .filter((l) => l.tipo === 'saida' && l.data === dataIso)
+    .reduce((acc, l) => acc + l.valorCentavos, 0);
 }
 
 export function formatarReaisDeCentavos(centavos) {

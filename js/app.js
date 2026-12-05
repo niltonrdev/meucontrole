@@ -18,13 +18,15 @@ import { formatarMesAno, partesDataSaoPaulo, chaveMes, somarMeses, dataIsoSaoPau
 import {
   COLECAO_USUARIOS,
   CONTAS_PADRAO,
+  CATEGORIAS,
+  FORMAS_PAGAMENTO,
   ORIGENS_ENTRADA,
   SUBCOLECAO_LANCAMENTOS,
   criarLancamento,
   prepararDocumentoUsuario,
   reaisParaCentavos,
 } from './modelo.js';
-import { formatarReaisDeCentavos, saldosPorConta } from './saldo.js';
+import { formatarReaisDeCentavos, gastosPorCategoria, saldosPorConta } from './saldo.js';
 
 // Configuração pública do Firebase Web (já usada em produção; não é um segredo de servidor).
 const firebaseConfig = {
@@ -399,6 +401,13 @@ function initialize() {
       contaSel.innerHTML = CONTAS_PADRAO.map((c) => `<option value="${c.id}">${c.nome}</option>`).join('');
       origemSel.innerHTML = ORIGENS_ENTRADA.map((o) => `<option value="${o.id}">${o.nome}</option>`).join('');
       document.getElementById('entradaData').value = dataIsoSaoPaulo();
+      document.getElementById('saidaConta').innerHTML = CONTAS_PADRAO.map((c) => `<option value="${c.id}">${c.nome}</option>`).join('');
+      document.getElementById('saidaCategoria').innerHTML =
+        '<option value="">Selecione</option>' + CATEGORIAS.map((c) => `<option value="${c.id}">${c.nome}</option>`).join('');
+      document.getElementById('saidaForma').innerHTML =
+        '<option value="">Selecione</option>' + FORMAS_PAGAMENTO.map((f) => `<option value="${f.id}">${f.nome}</option>`).join('');
+      document.getElementById('saidaData').value = dataIsoSaoPaulo();
+      document.getElementById('saidaConta').value = 'bb';
     };
 
     const nomeConta = (id) => CONTAS_PADRAO.find((c) => c.id === id)?.nome || id;
@@ -408,7 +417,7 @@ function initialize() {
       const saldos = saldosPorConta(lancamentos);
       cards.innerHTML = CONTAS_PADRAO.map(
         (c) =>
-          `<div class="bg-white dark:bg-gray-800 rounded-lg p-4 shadow border dark:border-gray-700"><h3 class="text-sm text-gray-500">${c.nome}</h3><p class="text-xl font-semibold">${formatarReaisDeCentavos(saldos[c.id] || 0)}</p><p class="text-xs text-gray-500 mt-1">Só entradas recebidas</p></div>`,
+          `<div class="bg-white dark:bg-gray-800 rounded-lg p-4 shadow border dark:border-gray-700"><h3 class="text-sm text-gray-500">${c.nome}</h3><p class="text-xl font-semibold">${formatarReaisDeCentavos(saldos[c.id] || 0)}</p><p class="text-xs text-gray-500 mt-1">Entradas recebidas menos gastos</p></div>`,
       ).join('');
     };
 
@@ -436,6 +445,41 @@ function initialize() {
         tbody.appendChild(tr);
       });
       renderizarSaldoContas();
+      renderizarSaidas();
+    };
+
+    const nomeCategoria = (id) => CATEGORIAS.find((c) => c.id === id)?.nome || id;
+    const nomeForma = (id) => FORMAS_PAGAMENTO.find((f) => f.id === id)?.nome || id;
+
+    const renderizarSaidas = () => {
+      const tbody = document.getElementById('tabelaSaidas');
+      const vazia = document.getElementById('tabelaSaidasVazia');
+      const totaisEl = document.getElementById('totaisCategoria');
+      if (!tbody) return;
+      const saidas = lancamentos
+        .filter((l) => l.tipo === 'saida')
+        .sort((a, b) => String(b.data).localeCompare(String(a.data)));
+      tbody.innerHTML = '';
+      vazia.style.display = saidas.length === 0 ? 'block' : 'none';
+      saidas.forEach((saida) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td class="table-cell text-sm">${saida.data}</td>
+          <td class="table-cell text-sm">${escapeHtmlAttr(saida.descricao || '')}</td>
+          <td class="table-cell text-sm">${nomeCategoria(saida.categoria)}</td>
+          <td class="table-cell text-sm">${nomeForma(saida.formaPagamento)}</td>
+          <td class="table-cell text-sm">${formatarReaisDeCentavos(saida.valorCentavos)}</td>
+          <td class="table-cell text-center">
+            <button type="button" class="saida-excluir text-red-500 text-sm" data-id="${saida.id}">Excluir</button>
+          </td>`;
+        tbody.appendChild(tr);
+      });
+      const porCat = gastosPorCategoria(saidas);
+      totaisEl.innerHTML = CATEGORIAS.map((c) =>
+        porCat[c.id]
+          ? `<span class="px-2 py-1 rounded bg-gray-100 dark:bg-gray-700">${c.nome}: ${formatarReaisDeCentavos(porCat[c.id])}</span>`
+          : '',
+      ).join('');
     };
 
     const mostrarErroEntrada = (msg) => {
@@ -527,6 +571,79 @@ function initialize() {
       homePage.classList.remove('hidden');
       homePage.classList.add('flex');
     });
+    const mostrarErroSaida = (msg) => {
+      const el = document.getElementById('saidaErro');
+      el.textContent = msg || '';
+      el.classList.toggle('hidden', !msg);
+    };
+
+    const adicionarSaida = async () => {
+      mostrarErroSaida('');
+      const data = document.getElementById('saidaData').value;
+      const valor = parseFloat(document.getElementById('saidaValor').value);
+      const categoria = document.getElementById('saidaCategoria').value;
+      const formaPagamento = document.getElementById('saidaForma').value;
+      const contaId = document.getElementById('saidaConta').value;
+      const descricao = document.getElementById('saidaDescricao').value.trim();
+      if (!data) {
+        mostrarErroSaida('Informe a data.');
+        return;
+      }
+      if (isNaN(valor) || valor <= 0) {
+        mostrarErroSaida('Informe um valor válido.');
+        return;
+      }
+      if (!categoria) {
+        mostrarErroSaida('Informe a categoria.');
+        return;
+      }
+      if (!formaPagamento) {
+        mostrarErroSaida('Informe a forma de pagamento.');
+        return;
+      }
+      try {
+        const lancamento = criarLancamento({
+          tipo: 'saida',
+          data,
+          valorCentavos: reaisParaCentavos(valor),
+          contaId,
+          categoria,
+          formaPagamento,
+          descricao: descricao || nomeCategoria(categoria),
+        });
+        await persistirLancamento(lancamento);
+        document.getElementById('saidaValor').value = '';
+        document.getElementById('saidaDescricao').value = '';
+        document.getElementById('saidaCategoria').value = '';
+        document.getElementById('saidaForma').value = '';
+      } catch (erro) {
+        mostrarErroSaida(erro.message || 'Não foi possível salvar o gasto.');
+      }
+    };
+
+    document.getElementById('saidaForma').addEventListener('change', (event) => {
+      if (event.target.value === 'debito_pix_bb') document.getElementById('saidaConta').value = 'bb';
+      if (event.target.value === 'credito_mercado_pago') document.getElementById('saidaConta').value = 'mercado-pago';
+    });
+
+    document.getElementById('addSaidaBtn').addEventListener('click', adicionarSaida);
+    document.getElementById('tabelaSaidas').addEventListener('click', async (event) => {
+      const botao = event.target.closest('.saida-excluir');
+      if (!botao) return;
+      const id = botao.dataset.id;
+      if (!confirm('Excluir este gasto?')) return;
+      try {
+        if (userId) await deleteDoc(doc(db, COLECAO_USUARIOS, userId, SUBCOLECAO_LANCAMENTOS, id));
+        else {
+          lancamentos = lancamentos.filter((l) => l.id !== id);
+          renderizarEntradas();
+        }
+      } catch (erro) {
+        console.error(erro);
+        alert('Não foi possível excluir o gasto.');
+      }
+    });
+
     addEntradaBtn.addEventListener('click', adicionarEntrada);
     preencherSelectsEntrada();
     mostrarAba('fixos');
