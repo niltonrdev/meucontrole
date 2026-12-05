@@ -17,7 +17,7 @@ import {
 import { formatarMesAno, partesDataSaoPaulo, chaveMes, somarMeses, dataIsoSaoPaulo } from './fuso.js';
 import { cicloDoSalario, diaDaSemanaIso, semanaFechada } from './ciclo.js';
 import { confirmarConferencia } from './conferencia.js';
-import { indicadoresDoCiclo } from './indicadores.js';
+import { indicadoresDoCiclo, totaisDoMesCalendario, VISAO_PRINCIPAL_PADRAO } from './indicadores.js';
 import {
   chaveResumoSemana,
   deveSugerirResumoChat,
@@ -131,6 +131,8 @@ let unsubscribe;
 let unsubscribeLancamentos;
 let hasUnsavedChanges = false;
 let abaAtual = 'ciclo';
+let visaoPrincipalTipo = VISAO_PRINCIPAL_PADRAO;
+let visaoCalendario = { year: hojeSp.year, month: hojeSp.month };
 let visaoItensTipo = 'semana';
 let itemAbertoChave = null;
 let resumoExibido = null;
@@ -160,13 +162,46 @@ function preencherAlertaChequeEspecial(saldoBbCentavos, ids) {
   return alerta;
 }
 
+function aplicarSeletorVisaoPrincipal() {
+  const noCiclo = visaoPrincipalTipo === 'ciclo';
+  const btnCiclo = document.getElementById('visaoPrincipalCicloBtn');
+  const btnMes = document.getElementById('visaoPrincipalMesBtn');
+  const classe = (ativa) => `${ativa ? 'tab-ativa' : 'tab-inativa'} px-4 py-2 rounded-md text-sm font-semibold`;
+  if (btnCiclo) btnCiclo.className = classe(noCiclo);
+  if (btnMes) btnMes.className = classe(!noCiclo);
+  document.getElementById('painelIndicadoresCiclo')?.classList.toggle('hidden', !noCiclo);
+  document.getElementById('cicloMetaRodape')?.classList.toggle('hidden', !noCiclo);
+  document.getElementById('painelIndicadoresMes')?.classList.toggle('hidden', noCiclo);
+}
+
+function renderizarVisaoMes() {
+  const totais = totaisDoMesCalendario(lancamentos, visaoCalendario.year, visaoCalendario.month);
+  const titulo = document.getElementById('visaoMesTitulo');
+  const periodo = document.getElementById('visaoMesPeriodo');
+  if (titulo) titulo.textContent = formatarMesAno(visaoCalendario.year, visaoCalendario.month);
+  if (periodo) {
+    periodo.textContent = `${formatarDataBr(totais.inicio)} a ${formatarDataBr(totais.fim)}`;
+  }
+  const entradas = document.getElementById('visaoMesEntradas');
+  const saidas = document.getElementById('visaoMesSaidas');
+  const resultado = document.getElementById('visaoMesResultado');
+  if (entradas) entradas.textContent = formatarReaisDeCentavos(totais.entradasCentavos);
+  if (saidas) saidas.textContent = formatarReaisDeCentavos(totais.saidasCentavos);
+  if (resultado) resultado.textContent = formatarReaisDeCentavos(totais.resultadoCentavos);
+}
+
 function renderizarCiclo() {
   const periodoEl = document.getElementById('cicloPeriodo');
   if (!periodoEl) return;
+  aplicarSeletorVisaoPrincipal();
   const hojeIso = dataIsoSaoPaulo();
   const ind = indicadoresDoCiclo({ lancamentos, gastosPorMes: allData, hojeIso });
   const saldos = saldosPorConta(lancamentos);
-  periodoEl.textContent = `De ${formatarDataBr(ind.ciclo.inicio)} a ${formatarDataBr(ind.ciclo.fim)} (visão principal)`;
+  periodoEl.textContent =
+    visaoPrincipalTipo === 'ciclo'
+      ? `De ${formatarDataBr(ind.ciclo.inicio)} a ${formatarDataBr(ind.ciclo.fim)} (visão principal)`
+      : 'Mês calendário (visão complementar)';
+  renderizarVisaoMes();
   document.getElementById('cicloSaldo').textContent = formatarReaisDeCentavos(ind.saldoAtualCentavos);
   document.getElementById('cicloSaldosContas').textContent = CONTAS_PADRAO.map(
     (c) => `${c.nome}: ${formatarReaisDeCentavos(saldos[c.id] || 0)}`,
@@ -728,8 +763,10 @@ function initialize() {
     loginBtn.addEventListener('click', handleLogin);
     logoutBtn.addEventListener('click', handleLogout);
     enterAppBtn.addEventListener('click', () => {
+      visaoPrincipalTipo = VISAO_PRINCIPAL_PADRAO;
       homePage.classList.add('hidden');
       appContent.classList.remove('hidden');
+      mostrarAba('ciclo');
     });
     saveChangesBtn.addEventListener('click', handleSaveChanges);
     tabelaGastos.addEventListener('change', handleTableActions);
@@ -1249,6 +1286,22 @@ function initialize() {
       }
     });
     tabCiclo.addEventListener('click', () => mostrarAba('ciclo'));
+    document.getElementById('visaoPrincipalCicloBtn')?.addEventListener('click', () => {
+      visaoPrincipalTipo = 'ciclo';
+      renderizarCiclo();
+    });
+    document.getElementById('visaoPrincipalMesBtn')?.addEventListener('click', () => {
+      visaoPrincipalTipo = 'mes';
+      renderizarCiclo();
+    });
+    document.getElementById('visaoMesAnteriorBtn')?.addEventListener('click', () => {
+      visaoCalendario = somarMeses(visaoCalendario.year, visaoCalendario.month, -1);
+      renderizarVisaoMes();
+    });
+    document.getElementById('visaoMesProximoBtn')?.addEventListener('click', () => {
+      visaoCalendario = somarMeses(visaoCalendario.year, visaoCalendario.month, 1);
+      renderizarVisaoMes();
+    });
     const copiarTextoResumo = async (registrar) => {
       if (!resumoExibido) return;
       const texto = textoResumoChat(resumoExibido);

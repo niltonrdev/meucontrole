@@ -6,7 +6,16 @@ import {
   totaisDoPeriodo,
   valorReservadoFatura,
 } from './saldo.js';
-import { cicloDoSalario, diasAte, noIntervalo, partesDeIso, semanaSegundaADomingo } from './ciclo.js';
+import {
+  cicloDoSalario,
+  diasAte,
+  noIntervalo,
+  partesDeIso,
+  periodoMesCalendario,
+  semanaSegundaADomingo,
+} from './ciclo.js';
+
+export const VISAO_PRINCIPAL_PADRAO = 'ciclo';
 import { chaveMes } from './fuso.js';
 
 function valorMinhaParteCentavos(gasto) {
@@ -47,7 +56,7 @@ export function indicadoresDoCiclo({ lancamentos, gastosPorMes, hojeIso }) {
   const metaSemanaCentavos = disponivelPorDiaCentavos * 7;
 
   const noCiclo = lancamentosNoPeriodo(lancamentos, ciclo.inicio, ciclo.fim);
-  const totaisCiclo = totaisDoPeriodo(noCiclo);
+  const totaisCiclo = totaisDoPeriodo(noCiclo, lancamentos);
   const gastosCicloAteHoje = gastosVariaveisNoPeriodo(
     lancamentos,
     ciclo.inicio,
@@ -80,5 +89,20 @@ export function indicadoresDoCiclo({ lancamentos, gastosPorMes, hojeIso }) {
     gastosDoDiaCentavos: gastosDoDia(lancamentos, hojeIso),
     acimaDaMeta,
     diferencaMetaCentavos,
+  };
+}
+
+/**
+ * Visão complementar do mês calendário (US-11, RN-08): entradas recebidas, gastos do Nilton
+ * e resultado. Transferências internas e ajustes ficam de fora das entradas/saídas.
+ */
+export function totaisDoMesCalendario(lancamentos, year, month) {
+  const periodo = periodoMesCalendario(year, month);
+  const noMes = lancamentosNoPeriodo(lancamentos, periodo.inicio, periodo.fim);
+  return {
+    ...periodo,
+    year,
+    month,
+    ...totaisDoPeriodo(noMes, lancamentos),
   };
 }

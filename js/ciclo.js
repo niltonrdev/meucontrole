@@ -102,6 +102,19 @@ export function noIntervalo(dataIso, inicio, fim) {
   return dataIso >= inicio && dataIso <= fim;
 }
 
+/** Último dia civil do mês (28/29/30/31), fuso calendário AAAA-MM. */
+export function ultimoDiaDoMes(year, month) {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+/** RN-08 / US-11: mês calendário, do dia 1º ao último dia inclusive. */
+export function periodoMesCalendario(year, month) {
+  return {
+    inicio: isoDePartes(year, month, 1),
+    fim: isoDePartes(year, month, ultimoDiaDoMes(year, month)),
+  };
+}
+
 export function chaveCiclo(ciclo) {
   return ciclo.inicio;
 }

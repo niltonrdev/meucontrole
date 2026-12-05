@@ -58,14 +58,14 @@ export function saldoTotalCentavos(lancamentos, contas = CONTAS_PADRAO) {
 }
 
 /** Totais do período: entradas recebidas. Saídas e transferências nos PRs seguintes. */
-export function totaisDoPeriodo(lancamentos) {
+export function totaisDoPeriodo(lancamentos, todosLancamentos = lancamentos) {
   let entradasCentavos = 0;
   let saidasCentavos = 0;
   for (const lancamento of lancamentos || []) {
     if (lancamento.tipo === 'entrada' && lancamento.situacao === 'recebida') {
       entradasCentavos += lancamento.valorCentavos;
     } else if (lancamento.tipo === 'saida' && !lancamento.pagamentoFatura) {
-      saidasCentavos += valorGastoNiltonCentavos(lancamento, lancamentos);
+      saidasCentavos += valorGastoNiltonCentavos(lancamento, todosLancamentos);
     }
   }
   return {
