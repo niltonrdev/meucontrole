@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Dev/testes locais. Produção na Vercel continua sendo site estático (sem build).",
   "scripts": {
-    "test": "node --test tests/modelo.test.js tests/saldo.test.js tests/ciclo.test.js tests/parcelas.test.js tests/itens.test.js tests/itens-totais.test.js tests/importacao.test.js tests/resumo.test.js",
+    "test": "node --test tests/modelo.test.js tests/saldo.test.js tests/ciclo.test.js tests/parcelas.test.js tests/itens.test.js tests/itens-totais.test.js tests/importacao.test.js tests/resumo.test.js tests/resumo-chat.test.js",
     "test:regras": "firebase emulators:exec --only firestore --project demo-meucontrole \"node --test tests/regras.test.js\"",
     "test:tudo": "npm test && npm run test:regras"
   },

@@ -1,5 +1,5 @@
 import { CATEGORIAS } from './modelo.js';
-import { gastosPorCategoria, saldoTotalCentavos, valorReservadoFatura } from './saldo.js';
+import { formatarReaisDeCentavos, gastosPorCategoria, saldoTotalCentavos, valorReservadoFatura } from './saldo.js';
 import {
   cicloDoSalario,
   diasAte,
@@ -69,4 +69,59 @@ export function resumoSemanalDoApp({ lancamentos, gastosPorMes, hojeIso }) {
     .filter((s) => s.fim !== fechada.fim)
     .map((s) => resumoDaSemana({ lancamentos, gastosPorMes, domingoIso: s.fim }));
   return { ciclo, fechada, atual, historico };
+}
+
+export function chaveResumoSemana(semana) {
+  return semana?.inicio || '';
+}
+
+export function formatarDataDiaMes(iso) {
+  const [, m, d] = String(iso).split('-');
+  return `${d}/${m}`;
+}
+
+/**
+ * Texto curto para o chat (US-08). Usa os mesmos números da tela de resumo.
+ * O app não envia mensagem: a rotina de domingo cola este texto.
+ */
+export function textoResumoChat(resumo) {
+  const semana = `semana ${formatarDataDiaMes(resumo.semana.inicio)} a ${formatarDataDiaMes(resumo.semana.fim)} (segunda a domingo)`;
+  const cats = resumo.categorias.length
+    ? resumo.categorias.map((c, i) => `${i + 1}. ${c.nome}: ${formatarReaisDeCentavos(c.centavos)}`).join('; ')
+    : 'nenhum gasto variável';
+  const contra = resumo.acimaDaMeta
+    ? `acima da meta em ${formatarReaisDeCentavos(resumo.diferencaMetaCentavos)}`
+    : `dentro da meta (${formatarReaisDeCentavos(-resumo.diferencaMetaCentavos)} de folga)`;
+  return [
+    `Resumo da ${semana}.`,
+    `Saldo: ${formatarReaisDeCentavos(resumo.saldoCentavos)}.`,
+    `Dias até o pagamento: ${resumo.diasAtePagamento}.`,
+    `Disponível por dia: ${formatarReaisDeCentavos(resumo.disponivelPorDiaCentavos)}.`,
+    `Gasto da semana: ${formatarReaisDeCentavos(resumo.gastoSemanaCentavos)} contra meta ${formatarReaisDeCentavos(resumo.metaSemanaCentavos)} (${contra}).`,
+    `Três maiores categorias: ${cats}.`,
+  ].join('\n');
+}
+
+export function envioDoResumo(envios, chave) {
+  const rec = envios?.[chave];
+  return rec && rec.enviadoEm ? rec : null;
+}
+
+/** Grava o primeiro envio; recópia não altera o registro original. */
+export function registrarEnvioResumo(envios, chave, enviadoEm) {
+  const atual = { ...(envios || {}) };
+  if (atual[chave]?.enviadoEm) return atual;
+  atual[chave] = { enviadoEm };
+  return atual;
+}
+
+/**
+ * Sugere copiar o resumo da semana fechada só se ainda não foi enviado.
+ * Na segunda, se já saiu, não sugere de novo (US-08).
+ */
+export function deveSugerirResumoChat({ hojeIso, envios, chave }) {
+  if (!chave) return false;
+  if (envioDoResumo(envios, chave)) return false;
+  void hojeIso;
+  return true;
 }
