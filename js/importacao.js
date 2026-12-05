@@ -13,6 +13,7 @@ import {
   validarItensDoLancamento,
   validarLancamento,
 } from './modelo.js';
+import { criarEntradaReembolsoPrevista } from './reembolso.js';
 
 export const CABECALHO_FINANCAS =
   'id;data;valor;tipo;categoria;forma_pagamento;conta;descricao;reembolso_a_receber;itens';
@@ -90,11 +91,27 @@ export function parseItensFinancas(texto) {
   });
 }
 
-function parseReembolso(texto) {
+/**
+ * RN-06 / PR-13: valor em reais (ex.: 60,00) até o total do gasto.
+ * `nao` / vazio = sem reembolso. `sim` sozinho não basta — precisa do valor.
+ */
+export function parseReembolsoAReceber(texto, totalCentavos, tipo) {
   const k = chaveLookup(texto);
-  if (!k || k === 'nao' || k === 'n' || k === 'false' || k === '0') return false;
-  if (k === 'sim' || k === 's' || k === 'true' || k === '1') return true;
-  throw new Error('reembolso_a_receber deve ser sim ou não.');
+  if (!k || k === 'nao' || k === 'n' || k === 'false' || k === '0') {
+    return { flag: false, centavos: 0 };
+  }
+  if (tipo !== 'saida') {
+    throw new Error('reembolso_a_receber só se aplica a gasto.');
+  }
+  if (k === 'sim' || k === 's' || k === 'true' || k === '1') {
+    throw new Error('informe o valor do reembolso a receber (até o total do gasto).');
+  }
+  const centavos = parseValorBr(texto);
+  if (centavos <= 0) return { flag: false, centavos: 0 };
+  if (centavos > totalCentavos) {
+    throw new Error('o reembolso a receber não pode ser maior que o total do gasto.');
+  }
+  return { flag: true, centavos };
 }
 
 function resolverTipo(texto) {
@@ -172,12 +189,15 @@ export function parseLinhaFinancas(linha, numero = 1) {
   let tipo;
   let itens = [];
   let reembolsoAReceber = false;
+  let reembolsoCentavos = 0;
   let contas = {};
   try {
     if (!id || id.length < 8) erros.push('id inválido (identificador único do Finanças, mínimo 8 caracteres).');
     tipo = resolverTipo(tipoTexto);
     valorCentavos = parseValorBr(valorTexto);
-    reembolsoAReceber = parseReembolso(reembolsoTexto);
+    const reemb = parseReembolsoAReceber(reembolsoTexto, valorCentavos, tipo);
+    reembolsoAReceber = reemb.flag;
+    reembolsoCentavos = reemb.centavos;
     itens = parseItensFinancas(itensTexto);
     contas = contasDaColuna(contaTexto);
     if (contaDestinoTexto) contas.contaDestinoId = resolverConta(contaDestinoTexto);
@@ -229,7 +249,17 @@ export function parseLinhaFinancas(linha, numero = 1) {
     const lancamento = criarLancamento(camposLanc);
     const erro = validarLancamento(lancamento);
     if (erro) return { erros: [`linha ${numero}: ${erro}`] };
-    return { lancamento };
+    const extras = [];
+    if (tipo === 'saida' && reembolsoCentavos > 0 && !lancamento.pagamentoFatura) {
+      extras.push(
+        criarEntradaReembolsoPrevista({
+          saida: lancamento,
+          valorAReceberCentavos: reembolsoCentavos,
+          contaId: 'bb',
+        }),
+      );
+    }
+    return extras.length ? { lancamento, extras } : { lancamento };
   } catch (erro) {
     return { erros: [`linha ${numero}: ${erro.message || erro}`] };
   }
@@ -256,21 +286,41 @@ export function previewImportacao(texto, idsExistentes = []) {
     }
     const parsed = parseLinhaFinancas(linha, numero);
     if (parsed.erros) {
-      linhas.push({ numero, bruto: linha, status: 'erro', erros: parsed.erros, lancamento: null });
+      linhas.push({ numero, bruto: linha, status: 'erro', erros: parsed.erros, lancamento: null, extras: [] });
       continue;
+    }
+    const extrasNovos = [];
+    for (const extra of parsed.extras || []) {
+      if (existentes.has(extra.id) || vistos.has(extra.id)) continue;
+      vistos.add(extra.id);
+      extrasNovos.push(extra);
     }
     const id = parsed.lancamento.id;
     if (existentes.has(id) || vistos.has(id)) {
       const motivo = existentes.has(id)
         ? 'já existe (mesmo id); será ignorado'
         : 'id repetido neste arquivo; será ignorado';
-      linhas.push({ numero, bruto: linha, status: 'ignorado', erros: [motivo], lancamento: parsed.lancamento });
+      linhas.push({
+        numero,
+        bruto: linha,
+        status: 'ignorado',
+        erros: [motivo],
+        lancamento: parsed.lancamento,
+        extras: extrasNovos,
+      });
       continue;
     }
     vistos.add(id);
-    linhas.push({ numero, bruto: linha, status: 'ok', erros: [], lancamento: parsed.lancamento });
+    linhas.push({
+      numero,
+      bruto: linha,
+      status: 'ok',
+      erros: [],
+      lancamento: parsed.lancamento,
+      extras: extrasNovos,
+    });
   }
-  const novos = linhas.filter((l) => l.status === 'ok').map((l) => l.lancamento);
+  const novos = lancamentosParaGravar({ linhas });
   return {
     linhas,
     novos,
@@ -282,5 +332,10 @@ export function previewImportacao(texto, idsExistentes = []) {
 
 /** Só os lançamentos novos e válidos; reenvio com o mesmo id não entra. */
 export function lancamentosParaGravar(preview) {
-  return (preview?.linhas || []).filter((l) => l.status === 'ok').map((l) => l.lancamento);
+  const lista = [];
+  for (const linha of preview?.linhas || []) {
+    if (linha.status === 'ok' && linha.lancamento) lista.push(linha.lancamento);
+    for (const extra of linha.extras || []) lista.push(extra);
+  }
+  return lista;
 }

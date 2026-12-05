@@ -20,7 +20,7 @@ id;data;valor;tipo;categoria;forma_pagamento;conta;descricao;reembolso_a_receber
 | `forma_pagamento` | saída: sim | `debito_pix_bb` ou `credito_mercado_pago` (RN-11). |
 | `conta` | sim | `bb`, `nubank-pj` ou `mercado-pago`. Transferência: `origem>destino` (ex.: `nubank-pj>mercado-pago`). |
 | `descricao` | não | Texto livre. |
-| `reembolso_a_receber` | sim | `sim` / `nao` (também `true`/`false`, `1`/`0`). |
+| `reembolso_a_receber` | sim | `nao` se não houver. Se houver, o **valor em reais** até o total do gasto (ex.: `60,00`). `sim` sozinho não basta. O app grava o gasto e uma entrada prevista vinculada (RN-06). |
 | `itens` | não | Vazio se não houver. Senão `nome:valor` separados por `\|`. A soma precisa ser igual ao total, ao centavo (RN-16). |
 
 A primeira linha pode ser o cabeçalho acima; ela é ignorada. Linhas vazias e linhas que começam com `#` também.
@@ -34,6 +34,7 @@ id;data;valor;tipo;categoria;forma_pagamento;conta;descricao;reembolso_a_receber
 fin-almoco-20261112;2026-11-12;32,00;saida;comida_fora;debito_pix_bb;bb;almoço;nao;
 fin-mercado-20261112;2026-11-12;18,50;saida;mercado;debito_pix_bb;bb;Mercado;nao;leite:6,00|banana:6,00|gatorade:6,50
 fin-pix-20261113;2026-11-13;200,00;transferencia;outros;;nubank-pj>mercado-pago;Pix interno;nao;
+fin-jantar-20261114;2026-11-14;100,00;saida;comida_fora;debito_pix_bb;bb;jantar com reembolso;60,00;
 ```
 
 Nenhum dos identificadores ou valores acima é dado real.
