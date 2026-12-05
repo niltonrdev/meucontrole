@@ -17,6 +17,7 @@ import {
 import { formatarMesAno, partesDataSaoPaulo, chaveMes, somarMeses, dataIsoSaoPaulo } from './fuso.js';
 import { cicloDoSalario } from './ciclo.js';
 import { indicadoresDoCiclo } from './indicadores.js';
+import { resumoSemanalDoApp } from './resumo.js';
 import { aliasesAposJuncao, chaveCanonico, periodoDaVisaoAberta, totaisPorItem } from './itens.js';
 import {
   aplicarMigracaoConfirmada,
@@ -148,6 +149,60 @@ function renderizarCiclo() {
     card.classList.remove('ring-2', 'ring-red-500');
   }
   renderizarTotaisItens();
+  renderizarResumoSemanal();
+}
+
+function preencherCardResumo(resumo) {
+  document.getElementById('resumoPeriodo').textContent =
+    `${formatarDataBr(resumo.semana.inicio)} a ${formatarDataBr(resumo.semana.fim)}`;
+  document.getElementById('resumoSaldo').textContent = formatarReaisDeCentavos(resumo.saldoCentavos);
+  document.getElementById('resumoDias').textContent = String(resumo.diasAtePagamento);
+  document.getElementById('resumoProximoPagamento').textContent =
+    `Próximo pagamento: ${formatarDataBr(resumo.ciclo.proximoPagamento)}`;
+  document.getElementById('resumoDisponivel').textContent = formatarReaisDeCentavos(resumo.disponivelPorDiaCentavos);
+  document.getElementById('resumoGasto').textContent = formatarReaisDeCentavos(resumo.gastoSemanaCentavos);
+  document.getElementById('resumoMeta').textContent =
+    `Meta: ${formatarReaisDeCentavos(resumo.metaSemanaCentavos)} (disponível por dia × 7)`;
+  const diffEl = document.getElementById('resumoDiferenca');
+  const card = document.getElementById('resumoMetaCard');
+  if (resumo.acimaDaMeta) {
+    diffEl.textContent = `O gasto ficou ${formatarReaisDeCentavos(resumo.diferencaMetaCentavos)} acima da meta.`;
+    card.classList.add('ring-2', 'ring-red-500');
+  } else {
+    const folga = -resumo.diferencaMetaCentavos;
+    diffEl.textContent = `O gasto ficou ${formatarReaisDeCentavos(folga)} dentro da meta.`;
+    card.classList.remove('ring-2', 'ring-red-500');
+  }
+  const ul = document.getElementById('resumoCategorias');
+  const vazia = document.getElementById('resumoCategoriasVazia');
+  ul.innerHTML = '';
+  vazia.classList.toggle('hidden', resumo.categorias.length > 0);
+  resumo.categorias.forEach((cat, i) => {
+    const li = document.createElement('li');
+    li.textContent = `${i + 1}. ${cat.nome}: ${formatarReaisDeCentavos(cat.centavos)}`;
+    ul.appendChild(li);
+  });
+}
+
+function renderizarResumoSemanal() {
+  const periodoEl = document.getElementById('resumoPeriodo');
+  if (!periodoEl) return;
+  const hojeIso = dataIsoSaoPaulo();
+  const pacote = resumoSemanalDoApp({ lancamentos, gastosPorMes: allData, hojeIso });
+  preencherCardResumo(pacote.atual);
+  const hist = document.getElementById('resumoHistorico');
+  const histVazio = document.getElementById('resumoHistoricoVazio');
+  hist.innerHTML = '';
+  histVazio.classList.toggle('hidden', pacote.historico.length > 0);
+  pacote.historico.forEach((item) => {
+    const li = document.createElement('li');
+    li.className = 'resumo-historico-item py-3 cursor-pointer';
+    li.dataset.domingo = item.semana.fim;
+    const cats = item.categorias.map((c) => c.nome).join(', ') || 'sem categorias';
+    li.innerHTML = `<span class="font-semibold">${formatarDataBr(item.semana.inicio)} a ${formatarDataBr(item.semana.fim)}</span>
+      <span class="block text-sm text-gray-500">Gasto ${formatarReaisDeCentavos(item.gastoSemanaCentavos)} · meta ${formatarReaisDeCentavos(item.metaSemanaCentavos)} · ${cats}</span>`;
+    hist.appendChild(li);
+  });
 }
 
 function periodoItensAtual() {
@@ -570,11 +625,13 @@ function initialize() {
     copyMonthBtn.addEventListener('click', handleCopyToNextMonth);
 
     const tabCiclo = document.getElementById('tabCiclo');
+    const tabResumo = document.getElementById('tabResumo');
     const tabLancamentos = document.getElementById('tabLancamentos');
     const tabFixos = document.getElementById('tabFixos');
     const tabImportar = document.getElementById('tabImportar');
     const voltarInicioBtn = document.getElementById('voltarInicioBtn');
     const painelCiclo = document.getElementById('painelCiclo');
+    const painelResumo = document.getElementById('painelResumo');
     const painelLancamentos = document.getElementById('painelLancamentos');
     const painelFixos = document.getElementById('painelFixos');
     const painelImportar = document.getElementById('painelImportar');
@@ -585,15 +642,18 @@ function initialize() {
     const mostrarAba = (aba) => {
       abaAtual = aba;
       painelCiclo.classList.toggle('hidden', aba !== 'ciclo');
+      painelResumo.classList.toggle('hidden', aba !== 'resumo');
       painelLancamentos.classList.toggle('hidden', aba !== 'lancamentos');
       painelFixos.classList.toggle('hidden', aba !== 'fixos');
       painelImportar.classList.toggle('hidden', aba !== 'importar');
       tabCiclo.className = classeAba(aba === 'ciclo');
+      tabResumo.className = classeAba(aba === 'resumo');
       tabLancamentos.className = classeAba(aba === 'lancamentos');
       tabFixos.className = classeAba(aba === 'fixos');
       tabImportar.className = classeAba(aba === 'importar');
       if (aba === 'lancamentos') renderizarEntradas();
       if (aba === 'ciclo') renderizarCiclo();
+      if (aba === 'resumo') renderizarResumoSemanal();
     };
 
     const preencherSelectsEntrada = () => {
@@ -919,6 +979,19 @@ function initialize() {
       }
     });
     tabCiclo.addEventListener('click', () => mostrarAba('ciclo'));
+    tabResumo.addEventListener('click', () => mostrarAba('resumo'));
+    document.getElementById('resumoHistorico')?.addEventListener('click', (event) => {
+      const item = event.target.closest('.resumo-historico-item');
+      if (!item?.dataset.domingo) return;
+      const resumo = resumoSemanalDoApp({
+        lancamentos,
+        gastosPorMes: allData,
+        hojeIso: dataIsoSaoPaulo(),
+      });
+      const escolhido =
+        resumo.historico.find((h) => h.semana.fim === item.dataset.domingo) || resumo.atual;
+      preencherCardResumo(escolhido);
+    });
     tabLancamentos.addEventListener('click', () => mostrarAba('lancamentos'));
     tabFixos.addEventListener('click', () => mostrarAba('fixos'));
     tabImportar.addEventListener('click', () => mostrarAba('importar'));

@@ -76,6 +76,28 @@ export function semanaSegundaADomingo(dataIso) {
   return { inicio, fim };
 }
 
+/**
+ * Semana já fechada (segunda a domingo). No domingo, fecha a semana de hoje;
+ * nos outros dias, a última que terminou no domingo anterior.
+ */
+export function semanaFechada(hojeIso) {
+  const atual = semanaSegundaADomingo(hojeIso);
+  if (diaDaSemanaIso(hojeIso) === 0) return atual;
+  return semanaSegundaADomingo(somarDiasIso(atual.inicio, -1));
+}
+
+/** Semanas (seg–dom) que cruzam o ciclo e já fecharam até `hojeIso`. Mais recente primeiro. */
+export function semanasEncerradasDoCiclo(ciclo, hojeIso) {
+  const fechada = semanaFechada(hojeIso);
+  const lista = [];
+  let cursor = semanaSegundaADomingo(ciclo.inicio);
+  while (cursor.inicio <= ciclo.fim && cursor.fim <= fechada.fim) {
+    if (cursor.fim >= ciclo.inicio) lista.push({ ...cursor });
+    cursor = { inicio: somarDiasIso(cursor.inicio, 7), fim: somarDiasIso(cursor.fim, 7) };
+  }
+  return lista.reverse();
+}
+
 export function noIntervalo(dataIso, inicio, fim) {
   return dataIso >= inicio && dataIso <= fim;
 }
