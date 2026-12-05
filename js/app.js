@@ -408,6 +408,11 @@ function initialize() {
         '<option value="">Selecione</option>' + FORMAS_PAGAMENTO.map((f) => `<option value="${f.id}">${f.nome}</option>`).join('');
       document.getElementById('saidaData').value = dataIsoSaoPaulo();
       document.getElementById('saidaConta').value = 'bb';
+      document.getElementById('transfOrigem').innerHTML = CONTAS_PADRAO.map((c) => `<option value="${c.id}">${c.nome}</option>`).join('');
+      document.getElementById('transfDestino').innerHTML = CONTAS_PADRAO.map((c) => `<option value="${c.id}">${c.nome}</option>`).join('');
+      document.getElementById('transfOrigem').value = 'nubank-pj';
+      document.getElementById('transfDestino').value = 'mercado-pago';
+      document.getElementById('transfData').value = dataIsoSaoPaulo();
     };
 
     const nomeConta = (id) => CONTAS_PADRAO.find((c) => c.id === id)?.nome || id;
@@ -480,6 +485,25 @@ function initialize() {
           ? `<span class="px-2 py-1 rounded bg-gray-100 dark:bg-gray-700">${c.nome}: ${formatarReaisDeCentavos(porCat[c.id])}</span>`
           : '',
       ).join('');
+      renderizarTransferencias();
+    };
+
+    const renderizarTransferencias = () => {
+      const lista = document.getElementById('listaTransferencias');
+      const vazia = document.getElementById('transfVazia');
+      if (!lista) return;
+      const transfs = lancamentos
+        .filter((l) => l.tipo === 'transferencia')
+        .sort((a, b) => String(b.data).localeCompare(String(a.data)));
+      lista.innerHTML = '';
+      vazia.style.display = transfs.length === 0 ? 'block' : 'none';
+      transfs.forEach((t) => {
+        const li = document.createElement('li');
+        li.className = 'py-2 flex justify-between gap-2 text-sm';
+        li.innerHTML = `<span>${t.data} · ${nomeConta(t.contaId)} → ${nomeConta(t.contaDestinoId)} · ${formatarReaisDeCentavos(t.valorCentavos)}</span>
+          <button type="button" class="transf-excluir text-red-500" data-id="${t.id}">Excluir</button>`;
+        lista.appendChild(li);
+      });
     };
 
     const mostrarErroEntrada = (msg) => {
@@ -641,6 +665,61 @@ function initialize() {
       } catch (erro) {
         console.error(erro);
         alert('Não foi possível excluir o gasto.');
+      }
+    });
+
+    const mostrarErroTransf = (msg) => {
+      const el = document.getElementById('transfErro');
+      el.textContent = msg || '';
+      el.classList.toggle('hidden', !msg);
+    };
+
+    document.getElementById('addTransfBtn').addEventListener('click', async () => {
+      mostrarErroTransf('');
+      const data = document.getElementById('transfData').value;
+      const valor = parseFloat(document.getElementById('transfValor').value);
+      const contaId = document.getElementById('transfOrigem').value;
+      const contaDestinoId = document.getElementById('transfDestino').value;
+      const descricao = document.getElementById('transfDescricao').value.trim();
+      if (!data) {
+        mostrarErroTransf('Informe a data.');
+        return;
+      }
+      if (isNaN(valor) || valor <= 0) {
+        mostrarErroTransf('Informe um valor válido.');
+        return;
+      }
+      try {
+        const lancamento = criarLancamento({
+          tipo: 'transferencia',
+          data,
+          valorCentavos: reaisParaCentavos(valor),
+          contaId,
+          contaDestinoId,
+          descricao: descricao || `${nomeConta(contaId)} → ${nomeConta(contaDestinoId)}`,
+        });
+        await persistirLancamento(lancamento);
+        document.getElementById('transfValor').value = '';
+        document.getElementById('transfDescricao').value = '';
+      } catch (erro) {
+        mostrarErroTransf(erro.message || 'Não foi possível salvar a transferência.');
+      }
+    });
+
+    document.getElementById('listaTransferencias').addEventListener('click', async (event) => {
+      const botao = event.target.closest('.transf-excluir');
+      if (!botao) return;
+      if (!confirm('Excluir esta transferência?')) return;
+      const id = botao.dataset.id;
+      try {
+        if (userId) await deleteDoc(doc(db, COLECAO_USUARIOS, userId, SUBCOLECAO_LANCAMENTOS, id));
+        else {
+          lancamentos = lancamentos.filter((l) => l.id !== id);
+          renderizarEntradas();
+        }
+      } catch (erro) {
+        console.error(erro);
+        alert('Não foi possível excluir.');
       }
     });
 
