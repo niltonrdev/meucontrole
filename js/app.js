@@ -15,6 +15,7 @@ import {
   deleteDoc,
 } from 'https://www.gstatic.com/firebasejs/9.17.1/firebase-firestore.js';
 import { formatarMesAno, partesDataSaoPaulo, chaveMes, somarMeses, dataIsoSaoPaulo } from './fuso.js';
+import { indicadoresDoCiclo } from './indicadores.js';
 import {
   COLECAO_USUARIOS,
   CONTAS_PADRAO,
@@ -95,8 +96,45 @@ let auth;
 let unsubscribe;
 let unsubscribeLancamentos;
 let hasUnsavedChanges = false;
-let abaAtual = 'fixos';
+let abaAtual = 'ciclo';
 let renderizarEntradas = () => {};
+
+const formatarDataBr = (iso) => {
+  const [y, m, d] = String(iso).split('-');
+  return `${d}/${m}/${y}`;
+};
+
+function renderizarCiclo() {
+  const periodoEl = document.getElementById('cicloPeriodo');
+  if (!periodoEl) return;
+  const hojeIso = dataIsoSaoPaulo();
+  const ind = indicadoresDoCiclo({ lancamentos, gastosPorMes: allData, hojeIso });
+  const saldos = saldosPorConta(lancamentos);
+  periodoEl.textContent = `De ${formatarDataBr(ind.ciclo.inicio)} a ${formatarDataBr(ind.ciclo.fim)} (visão principal)`;
+  document.getElementById('cicloSaldo').textContent = formatarReaisDeCentavos(ind.saldoAtualCentavos);
+  document.getElementById('cicloSaldosContas').textContent = CONTAS_PADRAO.map(
+    (c) => `${c.nome}: ${formatarReaisDeCentavos(saldos[c.id] || 0)}`,
+  ).join(' · ');
+  document.getElementById('cicloDias').textContent = String(ind.diasAtePagamento);
+  document.getElementById('cicloProximoPagamento').textContent =
+    `Próximo pagamento (última quinta): ${formatarDataBr(ind.ciclo.proximoPagamento)}`;
+  document.getElementById('cicloDisponivel').textContent = formatarReaisDeCentavos(ind.disponivelPorDiaCentavos);
+  document.getElementById('cicloDisponivelDetalhe').textContent =
+    `Saldo ${formatarReaisDeCentavos(ind.saldoAtualCentavos)} − fixos a pagar ${formatarReaisDeCentavos(ind.fixosPendentesCentavos)} − fatura reservada ${formatarReaisDeCentavos(ind.reservadoFaturaCentavos)}`;
+  document.getElementById('cicloMedia').textContent = formatarReaisDeCentavos(ind.mediaSemanalCentavos);
+  document.getElementById('cicloMeta').textContent =
+    `Meta da semana: ${formatarReaisDeCentavos(ind.metaSemanaCentavos)} (disponível por dia × 7). Gasto desta semana (seg–dom): ${formatarReaisDeCentavos(ind.gastoSemanaCentavos)}.`;
+  const diffEl = document.getElementById('cicloDiferencaMeta');
+  const card = document.getElementById('cicloMetaCard');
+  if (ind.acimaDaMeta) {
+    diffEl.classList.remove('hidden');
+    diffEl.textContent = `A média está ${formatarReaisDeCentavos(ind.diferencaMetaCentavos)} acima da meta.`;
+    card.classList.add('ring-2', 'ring-red-500');
+  } else {
+    diffEl.classList.add('hidden');
+    card.classList.remove('ring-2', 'ring-red-500');
+  }
+}
 
 const getMonthKey = () => chaveMes(visaoMes.year, visaoMes.month);
 const formatarMoeda = (valor) => (valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -213,6 +251,7 @@ const displayMonthData = () => {
   if (!allData[monthKey]) allData[monthKey] = [];
   currentMonthDisplay.textContent = formatarDisplayMes();
   renderizarTabela(allData[monthKey]);
+  renderizarCiclo();
 };
 
 function handleTableActions(event) {
@@ -339,12 +378,14 @@ function initialize() {
           // só são preenchidos em memória; só sobem no Firestore no "Salvar Alterações".
           allData = prepararDocumentoUsuario(snap.exists() ? snap.data() : {});
           displayMonthData();
+          renderizarCiclo();
         });
         unsubscribeLancamentos = onSnapshot(
           collection(db, COLECAO_USUARIOS, userId, SUBCOLECAO_LANCAMENTOS),
           (snap) => {
             lancamentos = snap.docs.map((d) => d.data());
             if (abaAtual === 'lancamentos') renderizarEntradas();
+            renderizarCiclo();
           },
         );
       } else {
@@ -377,22 +418,27 @@ function initialize() {
     nextMonthBtn.addEventListener('click', () => handleMonthChange(1));
     copyMonthBtn.addEventListener('click', handleCopyToNextMonth);
 
+    const tabCiclo = document.getElementById('tabCiclo');
     const tabLancamentos = document.getElementById('tabLancamentos');
     const tabFixos = document.getElementById('tabFixos');
     const voltarInicioBtn = document.getElementById('voltarInicioBtn');
+    const painelCiclo = document.getElementById('painelCiclo');
     const painelLancamentos = document.getElementById('painelLancamentos');
     const painelFixos = document.getElementById('painelFixos');
     const addEntradaBtn = document.getElementById('addEntradaBtn');
     const tabelaEntradas = document.getElementById('tabelaEntradas');
+    const classeAba = (ativa) => `${ativa ? 'tab-ativa' : 'tab-inativa'} px-4 py-2 rounded-md text-sm font-semibold`;
 
     const mostrarAba = (aba) => {
       abaAtual = aba;
-      const emLancamentos = aba === 'lancamentos';
-      painelLancamentos.classList.toggle('hidden', !emLancamentos);
-      painelFixos.classList.toggle('hidden', emLancamentos);
-      tabLancamentos.className = `${emLancamentos ? 'tab-ativa' : 'tab-inativa'} px-4 py-2 rounded-md text-sm font-semibold`;
-      tabFixos.className = `${emLancamentos ? 'tab-inativa' : 'tab-ativa'} px-4 py-2 rounded-md text-sm font-semibold`;
-      if (emLancamentos) renderizarEntradas();
+      painelCiclo.classList.toggle('hidden', aba !== 'ciclo');
+      painelLancamentos.classList.toggle('hidden', aba !== 'lancamentos');
+      painelFixos.classList.toggle('hidden', aba !== 'fixos');
+      tabCiclo.className = classeAba(aba === 'ciclo');
+      tabLancamentos.className = classeAba(aba === 'lancamentos');
+      tabFixos.className = classeAba(aba === 'fixos');
+      if (aba === 'lancamentos') renderizarEntradas();
+      if (aba === 'ciclo') renderizarCiclo();
     };
 
     const preencherSelectsEntrada = () => {
@@ -592,6 +638,7 @@ function initialize() {
       }
     });
 
+    tabCiclo.addEventListener('click', () => mostrarAba('ciclo'));
     tabLancamentos.addEventListener('click', () => mostrarAba('lancamentos'));
     tabFixos.addEventListener('click', () => mostrarAba('fixos'));
     voltarInicioBtn.addEventListener('click', () => {
@@ -734,7 +781,7 @@ function initialize() {
 
     addEntradaBtn.addEventListener('click', adicionarEntrada);
     preencherSelectsEntrada();
-    mostrarAba('fixos');
+    mostrarAba('ciclo');
 
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
