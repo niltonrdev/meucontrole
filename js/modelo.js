@@ -168,12 +168,39 @@ export function validarLancamento(lancamento) {
     return 'situação só se aplica a entradas.';
   }
   if (lancamento.itens !== undefined) {
-    if (!Array.isArray(lancamento.itens)) return 'itens deve ser uma lista.';
-    for (const item of lancamento.itens) {
-      if (!item || typeof item.nome !== 'string' || !Number.isInteger(item.valor)) {
-        return 'cada item precisa de nome (texto) e valor (centavos inteiros).';
-      }
+    const erroItens = validarItensDoLancamento(lancamento.itens, lancamento.valorCentavos);
+    if (erroItens) return erroItens;
+  }
+  return null;
+}
+
+/** RN-15: itens são opcionais. Lista vazia é válida. */
+export function somaItensCentavos(itens) {
+  if (!Array.isArray(itens) || itens.length === 0) return 0;
+  return itens.reduce((acc, item) => acc + (Number.isInteger(item.valor) ? item.valor : 0), 0);
+}
+
+/**
+ * RN-16: se houver itens, a soma precisa ser igual ao total, ao centavo.
+ * @returns {string|null} mensagem de erro, ou null se ok
+ */
+export function validarItensDoLancamento(itens, valorCentavos) {
+  if (itens === undefined) return null;
+  if (!Array.isArray(itens)) return 'itens deve ser uma lista.';
+  if (itens.length === 0) return null;
+  for (const item of itens) {
+    if (!item || typeof item.nome !== 'string' || !item.nome.trim()) {
+      return 'cada item precisa de um nome.';
     }
+    if (!Number.isInteger(item.valor) || item.valor <= 0) {
+      return 'cada item precisa de um valor em centavos maior que zero.';
+    }
+  }
+  const soma = somaItensCentavos(itens);
+  if (soma !== valorCentavos) {
+    const diff = soma - valorCentavos;
+    const sinal = diff > 0 ? '+' : '';
+    return `A soma dos itens (${soma} centavos) não bate com o total (${valorCentavos} centavos). Diferença: ${sinal}${diff} centavos.`;
   }
   return null;
 }
