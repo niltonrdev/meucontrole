@@ -12,6 +12,10 @@ export function efeitoNoSaldoDaConta(lancamento, contaId) {
   if (lancamento.tipo === 'saida' && lancamento.contaId === contaId) {
     return -lancamento.valorCentavos;
   }
+  if (lancamento.tipo === 'transferencia') {
+    if (lancamento.contaId === contaId) return -lancamento.valorCentavos;
+    if (lancamento.contaDestinoId === contaId) return lancamento.valorCentavos;
+  }
   return 0;
 }
 
@@ -25,6 +29,11 @@ export function saldosPorConta(lancamentos, contas = CONTAS_PADRAO) {
     } else if (lancamento.tipo === 'saida') {
       if (mapa[lancamento.contaId] === undefined) mapa[lancamento.contaId] = 0;
       mapa[lancamento.contaId] -= lancamento.valorCentavos;
+    } else if (lancamento.tipo === 'transferencia') {
+      if (mapa[lancamento.contaId] === undefined) mapa[lancamento.contaId] = 0;
+      if (mapa[lancamento.contaDestinoId] === undefined) mapa[lancamento.contaDestinoId] = 0;
+      mapa[lancamento.contaId] -= lancamento.valorCentavos;
+      mapa[lancamento.contaDestinoId] += lancamento.valorCentavos;
     }
   }
   return mapa;
@@ -41,7 +50,7 @@ export function totaisDoPeriodo(lancamentos) {
   for (const lancamento of lancamentos || []) {
     if (lancamento.tipo === 'entrada' && lancamento.situacao === 'recebida') {
       entradasCentavos += lancamento.valorCentavos;
-    } else if (lancamento.tipo === 'saida') {
+    } else if (lancamento.tipo === 'saida' && !lancamento.pagamentoFatura) {
       saidasCentavos += lancamento.valorCentavos;
     }
   }
@@ -55,7 +64,7 @@ export function totaisDoPeriodo(lancamentos) {
 export function gastosPorCategoria(lancamentos) {
   const mapa = {};
   for (const lancamento of lancamentos || []) {
-    if (lancamento.tipo !== 'saida') continue;
+    if (lancamento.tipo !== 'saida' || lancamento.pagamentoFatura) continue;
     const cat = lancamento.categoria || 'outros';
     mapa[cat] = (mapa[cat] || 0) + lancamento.valorCentavos;
   }
@@ -64,7 +73,7 @@ export function gastosPorCategoria(lancamentos) {
 
 export function gastosDoDia(lancamentos, dataIso) {
   return (lancamentos || [])
-    .filter((l) => l.tipo === 'saida' && l.data === dataIso)
+    .filter((l) => l.tipo === 'saida' && !l.pagamentoFatura && l.data === dataIso)
     .reduce((acc, l) => acc + l.valorCentavos, 0);
 }
 

@@ -110,3 +110,53 @@ describe('saldo — gastos variáveis (US-02, RN-11)', () => {
     assert.equal(gastosPorCategoria(lista).transporte, 500);
   });
 });
+
+describe('saldo — transferências internas (RN-02, US-04)', () => {
+  it('não conta transferência como entrada nem saída; só move o saldo das contas', () => {
+    const salario = entrada({ contaId: 'nubank-pj', valorCentavos: 430000, situacao: 'recebida' });
+    const transferencia = criarLancamento({
+      tipo: 'transferencia',
+      data: '2026-10-30',
+      valorCentavos: 430000,
+      contaId: 'nubank-pj',
+      contaDestinoId: 'mercado-pago',
+      descricao: 'PJ → Mercado Pago',
+    });
+    const lista = [salario, transferencia];
+    const saldos = saldosPorConta(lista);
+    assert.equal(saldos['nubank-pj'], 0);
+    assert.equal(saldos['mercado-pago'], 430000);
+    assert.equal(totaisDoPeriodo(lista).entradasCentavos, 430000);
+    assert.equal(totaisDoPeriodo(lista).saidasCentavos, 0);
+    assert.equal(saldoTotalCentavos(lista), 430000);
+  });
+
+  it('reproduz o resultado de outubro sem a distorção das transferências internas', () => {
+    const lancamentos = [
+      entrada({ data: '2026-10-31', contaId: 'nubank-pj', valorCentavos: 678379, situacao: 'recebida' }),
+      criarLancamento({
+        tipo: 'saida',
+        data: '2026-10-15',
+        valorCentavos: 693627,
+        contaId: 'bb',
+        categoria: 'outros',
+        formaPagamento: 'debito_pix_bb',
+        descricao: 'saídas do mês (agregado)',
+      }),
+      criarLancamento({
+        tipo: 'transferencia',
+        data: '2026-10-31',
+        valorCentavos: 275136,
+        contaId: 'nubank-pj',
+        contaDestinoId: 'mercado-pago',
+        descricao: 'internas agregadas',
+      }),
+    ];
+    const totais = totaisDoPeriodo(lancamentos);
+    assert.equal(totais.entradasCentavos, 678379);
+    assert.equal(totais.saidasCentavos, 693627);
+    assert.equal(totais.resultadoCentavos, -15248);
+    const ingenuoComoGasto = totais.resultadoCentavos - 275136;
+    assert.equal(ingenuoComoGasto, -290384);
+  });
+});
