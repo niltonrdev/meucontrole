@@ -123,10 +123,31 @@ describe('lançamentos tipados (RN-01)', () => {
       valorCentavos: 100,
       contaId: 'mercado-pago',
       categoria: 'outros',
-      descricao: 'ajuste pix',
+      descricao: 'Pix recebido',
+      situacao: 'recebida',
+      origemEntrada: 'servico',
     });
     assert.match(lanc.id, /^[0-9a-f-]{36}$/i);
     assert.equal(lanc.reembolsoAReceber, false);
+    assert.equal(lanc.situacao, 'recebida');
+    assert.equal(lanc.origemEntrada, 'servico');
+  });
+
+  it('rejeita entrada sem situação ou origem (RN-07)', () => {
+    assert.match(
+      validarLancamento({
+        id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+        tipo: 'entrada',
+        data: '2026-11-25',
+        valorCentavos: 100,
+        contaId: 'bb',
+        categoria: 'outros',
+        formaPagamento: '',
+        descricao: 'x',
+        reembolsoAReceber: false,
+      }),
+      /situação/i,
+    );
   });
 
   it('rejeita tipo fora de RN-01 e categoria desconhecida', () => {
