@@ -15,7 +15,16 @@ import {
   deleteDoc,
 } from 'https://www.gstatic.com/firebasejs/9.17.1/firebase-firestore.js';
 import { formatarMesAno, partesDataSaoPaulo, chaveMes, somarMeses, dataIsoSaoPaulo } from './fuso.js';
+import { cicloDoSalario } from './ciclo.js';
 import { indicadoresDoCiclo } from './indicadores.js';
+import {
+  aplicarMigracaoConfirmada,
+  avancarParcelasNoDocumento,
+  cicloIdDoSalario,
+  rotuloParcela,
+  sugerirMigracaoParcelas,
+  validarParcela,
+} from './parcelas.js';
 import {
   COLECAO_USUARIOS,
   CONTAS_PADRAO,
@@ -142,6 +151,8 @@ const formatarDisplayMes = () => formatarMesAno(visaoMes.year, visaoMes.month);
 const escapeHtmlAttr = (str) =>
   String(str).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const valorMinhaParte = (gasto) => (gasto.dividido ? gasto.valor / 2 : gasto.valor);
+const visivelNaListaFixos = (gasto) => gasto.status !== 'removido';
+const contaNosTotaisFixos = (gasto) => gasto.status !== 'quitado' && gasto.status !== 'removido';
 
 const atualizarParteDividida = (tr, gasto) => {
   if (!tr) return;
@@ -159,6 +170,35 @@ const atualizarParteDividida = (tr, gasto) => {
     parteEl.remove();
   }
 };
+
+function renderizarMigracaoParcelas(gastos) {
+  const caixa = document.getElementById('migracaoParcelas');
+  const listaEl = document.getElementById('listaMigracao');
+  if (!caixa || !listaEl) return;
+  const sugestoes = sugerirMigracaoParcelas(gastos).filter((s) => !s.jaConvertido);
+  const converativeis = sugestoes.filter((s) => s.analise.convertivel);
+  const ambiguas = sugestoes.filter((s) => s.analise.ambigua);
+  if (converativeis.length === 0 && ambiguas.length === 0) {
+    caixa.classList.add('hidden');
+    listaEl.innerHTML = '';
+    return;
+  }
+  caixa.classList.remove('hidden');
+  listaEl.innerHTML = '';
+  converativeis.forEach((s) => {
+    const li = document.createElement('label');
+    li.className = 'flex items-start gap-2 text-sm py-1';
+    li.innerHTML = `<input type="checkbox" class="migrar-item h-4 w-4 mt-1" data-index="${s.index}" checked>
+      <span>Converter <strong>${escapeHtmlAttr(s.gasto.descricao)}</strong> para nome “${escapeHtmlAttr(s.analise.descricaoLimpa)}” e parcela ${s.analise.parcelaAtual}/${s.analise.parcelaTotal}</span>`;
+    listaEl.appendChild(li);
+  });
+  ambiguas.forEach((s) => {
+    const p = document.createElement('p');
+    p.className = 'text-xs text-gray-500 py-1';
+    p.textContent = `Não convertido automaticamente (ambíguo ou inválido): ${s.gasto.descricao}`;
+    listaEl.appendChild(p);
+  });
+}
 
 function showSaveButton() {
   if (hasUnsavedChanges) return;
@@ -207,39 +247,52 @@ const handleLogout = () => {
 
 const renderizarTabela = (gastos) => {
   tabelaGastos.innerHTML = '';
-  tabelaVaziaMsg.style.display = gastos.length === 0 ? 'block' : 'none';
-  gastos.forEach((gasto, index) => {
+  const visiveis = gastos
+    .map((gasto, index) => ({ gasto, index }))
+    .filter(({ gasto }) => visivelNaListaFixos(gasto));
+  tabelaVaziaMsg.style.display = visiveis.length === 0 ? 'block' : 'none';
+  visiveis.forEach(({ gasto, index }) => {
     if (gasto.dividido === undefined) gasto.dividido = false;
     const tr = document.createElement('tr');
-    tr.className = `transition-colors duration-300 ${gasto.status === 'pago' ? 'status-pago' : 'status-pendente'}`;
+    const parcela = rotuloParcela(gasto);
+    const classeStatus =
+      gasto.status === 'pago' ? 'status-pago' : gasto.status === 'quitado' ? 'bg-gray-200 dark:bg-gray-700' : 'status-pendente';
+    tr.className = `transition-colors duration-300 ${classeStatus}`;
+    const parcelaHtml = Number.isInteger(gasto.parcelaAtual)
+      ? `<div class="flex items-center gap-1 mt-1 text-xs">Parcela <input type="number" class="parcela-atual w-14 h-8 rounded px-1" data-index="${index}" value="${gasto.parcelaAtual}" min="1"> / <input type="number" class="parcela-total w-14 h-8 rounded px-1" data-index="${index}" value="${gasto.parcelaTotal}" min="2"></div>`
+      : parcela
+        ? `<p class="text-xs text-gray-500 mt-1">${parcela}</p>`
+        : '';
     tr.innerHTML = `
-                    <td class="table-cell"><input type="text" class="descricao-input text-sm font-medium" value="${escapeHtmlAttr(gasto.descricao)}" data-index="${index}"></td>
+                    <td class="table-cell"><input type="text" class="descricao-input text-sm font-medium" value="${escapeHtmlAttr(gasto.descricao)}" data-index="${index}">${parcelaHtml}</td>
                     <td class="table-cell valor-cell"><input type="number" class="valor-input" value="${gasto.valor.toFixed(2)}" data-index="${index}" step="0.01" title="Valor total da fatura">${gasto.dividido ? `<p class="dividido-parte text-xs text-indigo-600 dark:text-indigo-400 mt-0.5">Sua parte: ${formatarMoeda(valorMinhaParte(gasto))}</p>` : ''}</td>
                     <td class="table-cell text-center"><label class="inline-flex items-center justify-center cursor-pointer" title="Dividir com esposa (metade para você)"><input type="checkbox" class="dividido-checkbox h-5 w-5 rounded" data-index="${index}" ${gasto.dividido ? 'checked' : ''}><span class="sr-only">Dividido</span></label></td>
-                    <td class="table-cell"><select class="status-select w-full h-10 rounded-md" data-index="${index}"><option value="pendente" ${gasto.status === 'pendente' ? 'selected' : ''}>Pendente</option><option value="pago" ${gasto.status === 'pago' ? 'selected' : ''}>Pago</option></select></td>
+                    <td class="table-cell"><select class="status-select w-full h-10 rounded-md" data-index="${index}"><option value="pendente" ${gasto.status === 'pendente' ? 'selected' : ''}>Pendente</option><option value="pago" ${gasto.status === 'pago' ? 'selected' : ''}>Pago</option><option value="quitado" ${gasto.status === 'quitado' ? 'selected' : ''}>Quitado</option></select></td>
                     <td class="table-cell text-center"><button class="delete-btn text-red-500 hover:text-red-700" data-index="${index}"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mx-auto" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" /></svg></button></td>
                 `;
     tabelaGastos.appendChild(tr);
   });
   atualizarTotais(gastos);
+  renderizarMigracaoParcelas(gastos);
 };
 
 const atualizarTotais = (gastos = []) => {
-  const pendentes = gastos.filter((g) => g.status === 'pendente');
-  const pagos = gastos.filter((g) => g.status === 'pago');
+  const ativos = gastos.filter(contaNosTotaisFixos);
+  const pendentes = ativos.filter((g) => g.status === 'pendente');
+  const pagos = ativos.filter((g) => g.status === 'pago');
   const totalPendente = pendentes.reduce((acc, g) => acc + valorMinhaParte(g), 0);
   const totalPago = pagos.reduce((acc, g) => acc + valorMinhaParte(g), 0);
-  const totalGeral = gastos.reduce((acc, g) => acc + valorMinhaParte(g), 0);
+  const totalGeral = ativos.reduce((acc, g) => acc + valorMinhaParte(g), 0);
   const faturaPendente = pendentes.reduce((acc, g) => acc + g.valor, 0);
   const faturaPago = pagos.reduce((acc, g) => acc + g.valor, 0);
-  const faturaGeral = gastos.reduce((acc, g) => acc + g.valor, 0);
+  const faturaGeral = ativos.reduce((acc, g) => acc + g.valor, 0);
   totalPendenteEl.textContent = formatarMoeda(totalPendente);
   totalPagoEl.textContent = formatarMoeda(totalPago);
   totalGeralEl.textContent = formatarMoeda(totalGeral);
   totalPendenteFaturaEl.textContent = `Faturas: ${formatarMoeda(faturaPendente)}`;
   totalPagoFaturaEl.textContent = `Faturas: ${formatarMoeda(faturaPago)}`;
   totalGeralFaturaEl.textContent = `Faturas: ${formatarMoeda(faturaGeral)}`;
-  const gastosDivididos = gastos.filter((g) => g.dividido);
+  const gastosDivididos = ativos.filter((g) => g.dividido);
   const totalContasDivididas = gastosDivididos.reduce((acc, g) => acc + g.valor, 0);
   const parteEsposa = totalContasDivididas / 2;
   totalEsposaEl.textContent = formatarMoeda(parteEsposa);
@@ -260,10 +313,14 @@ function handleTableActions(event) {
   const index = target.dataset.index;
   if (!allData[monthKey] || !allData[monthKey][index]) return;
 
+  const tr = target.closest('tr');
   if (target.classList.contains('status-select')) {
     allData[monthKey][index].status = target.value;
-    const tr = target.closest('tr');
-    if (tr) tr.className = `transition-colors duration-300 ${target.value === 'pago' ? 'status-pago' : 'status-pendente'}`;
+    if (tr) {
+      tr.className = `transition-colors duration-300 ${
+        target.value === 'pago' ? 'status-pago' : target.value === 'quitado' ? 'bg-gray-200 dark:bg-gray-700' : 'status-pendente'
+      }`;
+    }
     atualizarTotais(allData[monthKey]);
   } else if (target.classList.contains('valor-input')) {
     const novoValor = parseFloat(target.value);
@@ -276,6 +333,19 @@ function handleTableActions(event) {
     allData[monthKey][index].dividido = target.checked;
     atualizarParteDividida(target.closest('tr'), allData[monthKey][index]);
     atualizarTotais(allData[monthKey]);
+  } else if (target.classList.contains('parcela-atual') || target.classList.contains('parcela-total')) {
+    const atual = parseInt(tr.querySelector('.parcela-atual')?.value, 10);
+    const total = parseInt(tr.querySelector('.parcela-total')?.value, 10);
+    const erro = validarParcela(atual, total);
+    if (erro) {
+      alert(erro);
+      target.value = target.classList.contains('parcela-atual')
+        ? allData[monthKey][index].parcelaAtual
+        : allData[monthKey][index].parcelaTotal;
+      return;
+    }
+    allData[monthKey][index].parcelaAtual = atual;
+    allData[monthKey][index].parcelaTotal = total;
   } else if (target.classList.contains('descricao-input')) {
     const novaDescricao = target.value.trim();
     if (novaDescricao !== '') {
@@ -327,9 +397,9 @@ const handleCopyToNextMonth = () => {
   }
   const proximo = somarMeses(visaoMes.year, visaoMes.month, 1);
   const nextMonthKey = chaveMes(proximo.year, proximo.month);
-  const gastosCopiados = JSON.parse(JSON.stringify(gastosAtuais));
+  const gastosCopiados = JSON.parse(JSON.stringify(gastosAtuais)).filter((gasto) => gasto.status !== 'removido');
   gastosCopiados.forEach((gasto) => {
-    gasto.status = 'pendente';
+    if (gasto.status !== 'quitado') gasto.status = 'pendente';
   });
   allData[nextMonthKey] = gastosCopiados;
   showSaveButton();
@@ -562,15 +632,38 @@ function initialize() {
       el.classList.toggle('hidden', !msg);
     };
 
+    const aplicarAvancoSeSalarioRecebido = async (anterior, lancamento) => {
+      const virouRecebido =
+        lancamento.tipo === 'entrada' &&
+        lancamento.origemEntrada === 'salario' &&
+        lancamento.situacao === 'recebida' &&
+        anterior?.situacao !== 'recebida';
+      if (!virouRecebido) return;
+      const cicloId = cicloIdDoSalario(lancamento.data);
+      const { dados, alterou } = avancarParcelasNoDocumento(allData, cicloId);
+      allData = dados;
+      if (alterou) {
+        displayMonthData();
+        hasUnsavedChanges = true;
+        saveChangesBtn.classList.remove('hidden');
+        saveStatusText.textContent = 'Parcelas avançadas com o salário. Salvando gastos fixos...';
+        if (userId) await handleSaveChanges();
+        else showSaveButton();
+      }
+    };
+
     const persistirLancamento = async (lancamento) => {
+      const anterior = lancamentos.find((l) => l.id === lancamento.id);
       if (!userId) {
         const idx = lancamentos.findIndex((l) => l.id === lancamento.id);
         if (idx >= 0) lancamentos[idx] = lancamento;
         else lancamentos = [...lancamentos, lancamento];
+        await aplicarAvancoSeSalarioRecebido(anterior, lancamento);
         renderizarEntradas();
         return;
       }
       await setDoc(doc(db, COLECAO_USUARIOS, userId, SUBCOLECAO_LANCAMENTOS, lancamento.id), lancamento);
+      await aplicarAvancoSeSalarioRecebido(anterior, lancamento);
     };
 
     const adicionarEntrada = async () => {
@@ -777,6 +870,24 @@ function initialize() {
         console.error(erro);
         alert('Não foi possível excluir.');
       }
+    });
+
+    document.getElementById('confirmarMigracaoBtn')?.addEventListener('click', () => {
+      const monthKey = getMonthKey();
+      const gastos = allData[monthKey] || [];
+      document.querySelectorAll('.migrar-item:checked').forEach((cb) => {
+        const index = Number(cb.dataset.index);
+        const sugestao = sugerirMigracaoParcelas(gastos)[index];
+        if (sugestao?.analise.convertivel) {
+          allData[monthKey][index] = aplicarMigracaoConfirmada(
+            gastos[index],
+            sugestao.analise,
+            cicloDoSalario(dataIsoSaoPaulo()).inicio,
+          );
+        }
+      });
+      displayMonthData();
+      showSaveButton();
     });
 
     addEntradaBtn.addEventListener('click', adicionarEntrada);
