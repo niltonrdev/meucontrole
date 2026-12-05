@@ -1,5 +1,5 @@
 import { CONTAS_PADRAO, criarLancamento } from './modelo.js';
-import { gastosPorCategoria, saldosPorConta } from './saldo.js';
+import { saldosPorConta } from './saldo.js';
 
 export function diferencaConferenciaCentavos(saldoCalculadoCentavos, saldoExtratoCentavos) {
   return saldoExtratoCentavos - saldoCalculadoCentavos;
@@ -73,8 +73,4 @@ export function confirmarConferencia({
     conferencia,
     historico: [conferencia, ...(historico || [])],
   };
-}
-
-export function totaisCategoriaAposConferencia(lancamentos, ajustes) {
-  return gastosPorCategoria([...(lancamentos || []), ...(ajustes || [])]);
 }
