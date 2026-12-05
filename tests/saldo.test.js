@@ -4,6 +4,8 @@ import { criarLancamento } from '../js/modelo.js';
 import {
   efeitoNoSaldoDaConta,
   formatarReaisDeCentavos,
+  gastosDoDia,
+  gastosPorCategoria,
   saldoTotalCentavos,
   saldosPorConta,
   totaisDoPeriodo,
@@ -67,5 +69,44 @@ describe('saldo — entradas previstas e recebidas (RN-07, US-01)', () => {
 
   it('formata reais com duas casas (RNF-03)', () => {
     assert.match(formatarReaisDeCentavos(15248), /152,48/);
+  });
+});
+
+describe('saldo — gastos variáveis (US-02, RN-11)', () => {
+  function saida(campos) {
+    return criarLancamento({
+      tipo: 'saida',
+      data: '2026-11-10',
+      contaId: 'bb',
+      categoria: 'comida_fora',
+      formaPagamento: 'debito_pix_bb',
+      valorCentavos: 3200,
+      descricao: 'almoço',
+      ...campos,
+    });
+  }
+
+  it('desconta o gasto do saldo da conta e soma nos totais do dia e da categoria', () => {
+    const almoço = saida({ valorCentavos: 3200, data: '2026-11-10' });
+    const mercado = saida({
+      valorCentavos: 1850,
+      data: '2026-11-10',
+      categoria: 'mercado',
+      descricao: 'feira',
+    });
+    const transporte = saida({
+      valorCentavos: 500,
+      data: '2026-11-11',
+      categoria: 'transporte',
+      descricao: 'ônibus',
+    });
+    const salario = entrada({ valorCentavos: 430000, situacao: 'recebida', contaId: 'bb' });
+    const lista = [salario, almoço, mercado, transporte];
+    assert.equal(saldosPorConta(lista).bb, 430000 - 3200 - 1850 - 500);
+    assert.equal(totaisDoPeriodo(lista).saidasCentavos, 5550);
+    assert.equal(gastosDoDia(lista, '2026-11-10'), 5050);
+    assert.equal(gastosPorCategoria(lista).comida_fora, 3200);
+    assert.equal(gastosPorCategoria(lista).mercado, 1850);
+    assert.equal(gastosPorCategoria(lista).transporte, 500);
   });
 });
