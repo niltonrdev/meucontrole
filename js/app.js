@@ -26,7 +26,7 @@ import {
   prepararDocumentoUsuario,
   reaisParaCentavos,
 } from './modelo.js';
-import { formatarReaisDeCentavos, gastosPorCategoria, saldosPorConta } from './saldo.js';
+import { formatarReaisDeCentavos, gastosPorCategoria, saldosPorConta, valorReservadoFatura } from './saldo.js';
 
 // Configuração pública do Firebase Web (já usada em produção; não é um segredo de servidor).
 const firebaseConfig = {
@@ -422,8 +422,11 @@ function initialize() {
       const saldos = saldosPorConta(lancamentos);
       cards.innerHTML = CONTAS_PADRAO.map(
         (c) =>
-          `<div class="bg-white dark:bg-gray-800 rounded-lg p-4 shadow border dark:border-gray-700"><h3 class="text-sm text-gray-500">${c.nome}</h3><p class="text-xl font-semibold">${formatarReaisDeCentavos(saldos[c.id] || 0)}</p><p class="text-xs text-gray-500 mt-1">Entradas recebidas menos gastos</p></div>`,
+          `<div class="bg-white dark:bg-gray-800 rounded-lg p-4 shadow border dark:border-gray-700"><h3 class="text-sm text-gray-500">${c.nome}</h3><p class="text-xl font-semibold">${formatarReaisDeCentavos(saldos[c.id] || 0)}</p><p class="text-xs text-gray-500 mt-1">Entradas recebidas menos caixa</p></div>`,
       ).join('');
+      const reservado = document.getElementById('reservadoFatura');
+      const valor = valorReservadoFatura(lancamentos);
+      reservado.textContent = `Reservado para a fatura: ${formatarReaisDeCentavos(valor)}`;
     };
 
     renderizarEntradas = () => {
@@ -464,6 +467,7 @@ function initialize() {
       const saidas = lancamentos
         .filter((l) => l.tipo === 'saida')
         .sort((a, b) => String(b.data).localeCompare(String(a.data)));
+      const gastos = saidas.filter((l) => !l.pagamentoFatura);
       tbody.innerHTML = '';
       vazia.style.display = saidas.length === 0 ? 'block' : 'none';
       saidas.forEach((saida) => {
@@ -471,15 +475,15 @@ function initialize() {
         tr.innerHTML = `
           <td class="table-cell text-sm">${saida.data}</td>
           <td class="table-cell text-sm">${escapeHtmlAttr(saida.descricao || '')}</td>
-          <td class="table-cell text-sm">${nomeCategoria(saida.categoria)}</td>
-          <td class="table-cell text-sm">${nomeForma(saida.formaPagamento)}</td>
+          <td class="table-cell text-sm">${saida.pagamentoFatura ? 'Fatura (não é gasto)' : nomeCategoria(saida.categoria)}</td>
+          <td class="table-cell text-sm">${saida.pagamentoFatura ? 'Pagamento da fatura' : nomeForma(saida.formaPagamento)}</td>
           <td class="table-cell text-sm">${formatarReaisDeCentavos(saida.valorCentavos)}</td>
           <td class="table-cell text-center">
             <button type="button" class="saida-excluir text-red-500 text-sm" data-id="${saida.id}">Excluir</button>
           </td>`;
         tbody.appendChild(tr);
       });
-      const porCat = gastosPorCategoria(saidas);
+      const porCat = gastosPorCategoria(gastos);
       totaisEl.innerHTML = CATEGORIAS.map((c) =>
         porCat[c.id]
           ? `<span class="px-2 py-1 rounded bg-gray-100 dark:bg-gray-700">${c.nome}: ${formatarReaisDeCentavos(porCat[c.id])}</span>`
@@ -605,8 +609,11 @@ function initialize() {
       mostrarErroSaida('');
       const data = document.getElementById('saidaData').value;
       const valor = parseFloat(document.getElementById('saidaValor').value);
-      const categoria = document.getElementById('saidaCategoria').value;
-      const formaPagamento = document.getElementById('saidaForma').value;
+      const pagamentoFatura = document.getElementById('saidaPagamentoFatura').checked;
+      const categoria = pagamentoFatura ? 'outros' : document.getElementById('saidaCategoria').value;
+      const formaPagamento = pagamentoFatura
+        ? document.getElementById('saidaForma').value || 'debito_pix_bb'
+        : document.getElementById('saidaForma').value;
       const contaId = document.getElementById('saidaConta').value;
       const descricao = document.getElementById('saidaDescricao').value.trim();
       if (!data) {
@@ -617,11 +624,11 @@ function initialize() {
         mostrarErroSaida('Informe um valor válido.');
         return;
       }
-      if (!categoria) {
+      if (!pagamentoFatura && !categoria) {
         mostrarErroSaida('Informe a categoria.');
         return;
       }
-      if (!formaPagamento) {
+      if (!pagamentoFatura && !formaPagamento) {
         mostrarErroSaida('Informe a forma de pagamento.');
         return;
       }
@@ -633,13 +640,15 @@ function initialize() {
           contaId,
           categoria,
           formaPagamento,
-          descricao: descricao || nomeCategoria(categoria),
+          descricao: descricao || (pagamentoFatura ? 'Pagamento da fatura' : nomeCategoria(categoria)),
+          pagamentoFatura,
         });
         await persistirLancamento(lancamento);
         document.getElementById('saidaValor').value = '';
         document.getElementById('saidaDescricao').value = '';
         document.getElementById('saidaCategoria').value = '';
         document.getElementById('saidaForma').value = '';
+        document.getElementById('saidaPagamentoFatura').checked = false;
       } catch (erro) {
         mostrarErroSaida(erro.message || 'Não foi possível salvar o gasto.');
       }

@@ -9,6 +9,7 @@ import {
   saldoTotalCentavos,
   saldosPorConta,
   totaisDoPeriodo,
+  valorReservadoFatura,
 } from '../js/saldo.js';
 
 function entrada(campos) {
@@ -158,5 +159,53 @@ describe('saldo — transferências internas (RN-02, US-04)', () => {
     assert.equal(totais.resultadoCentavos, -15248);
     const ingenuoComoGasto = totais.resultadoCentavos - 275136;
     assert.equal(ingenuoComoGasto, -290384);
+  });
+});
+
+describe('saldo — crédito e fatura (RN-03, RN-04, RN-05, US-05)', () => {
+  it('compra no crédito conta no dia e reserva a fatura, sem sair do caixa', () => {
+    const caixa = entrada({ contaId: 'mercado-pago', valorCentavos: 20000, situacao: 'recebida' });
+    const compra = criarLancamento({
+      tipo: 'saida',
+      data: '2026-11-10',
+      valorCentavos: 8000,
+      contaId: 'mercado-pago',
+      categoria: 'lazer',
+      formaPagamento: 'credito_mercado_pago',
+      descricao: 'compra crédito',
+    });
+    const lista = [caixa, compra];
+    assert.equal(gastosDoDia(lista, '2026-11-10'), 8000);
+    assert.equal(valorReservadoFatura(lista), 8000);
+    assert.equal(saldosPorConta(lista)['mercado-pago'], 20000);
+    assert.equal(totaisDoPeriodo(lista).saidasCentavos, 8000);
+  });
+
+  it('pagamento da fatura sai do caixa, não duplica o gasto e zera o reservado das compras pagas', () => {
+    const caixa = entrada({ contaId: 'mercado-pago', valorCentavos: 20000, situacao: 'recebida' });
+    const compra = criarLancamento({
+      tipo: 'saida',
+      data: '2026-11-10',
+      valorCentavos: 8000,
+      contaId: 'mercado-pago',
+      categoria: 'lazer',
+      formaPagamento: 'credito_mercado_pago',
+      descricao: 'compra crédito',
+    });
+    const fatura = criarLancamento({
+      tipo: 'saida',
+      data: '2026-12-05',
+      valorCentavos: 8000,
+      contaId: 'mercado-pago',
+      categoria: 'outros',
+      formaPagamento: 'debito_pix_bb',
+      descricao: 'Pagamento da fatura',
+      pagamentoFatura: true,
+    });
+    const lista = [caixa, compra, fatura];
+    assert.equal(totaisDoPeriodo(lista).saidasCentavos, 8000);
+    assert.equal(gastosPorCategoria(lista).lazer, 8000);
+    assert.equal(valorReservadoFatura(lista), 0);
+    assert.equal(saldosPorConta(lista)['mercado-pago'], 12000);
   });
 });
