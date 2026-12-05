@@ -15,9 +15,16 @@ import {
   deleteDoc,
 } from 'https://www.gstatic.com/firebasejs/9.17.1/firebase-firestore.js';
 import { formatarMesAno, partesDataSaoPaulo, chaveMes, somarMeses, dataIsoSaoPaulo } from './fuso.js';
-import { cicloDoSalario } from './ciclo.js';
+import { cicloDoSalario, diaDaSemanaIso } from './ciclo.js';
 import { indicadoresDoCiclo } from './indicadores.js';
-import { resumoSemanalDoApp } from './resumo.js';
+import {
+  chaveResumoSemana,
+  deveSugerirResumoChat,
+  envioDoResumo,
+  registrarEnvioResumo,
+  resumoSemanalDoApp,
+  textoResumoChat,
+} from './resumo.js';
 import { aliasesAposJuncao, chaveCanonico, periodoDaVisaoAberta, totaisPorItem } from './itens.js';
 import {
   aplicarMigracaoConfirmada,
@@ -111,6 +118,7 @@ let hasUnsavedChanges = false;
 let abaAtual = 'ciclo';
 let visaoItensTipo = 'semana';
 let itemAbertoChave = null;
+let resumoExibido = null;
 let renderizarEntradas = () => {};
 
 const formatarDataBr = (iso) => {
@@ -152,7 +160,33 @@ function renderizarCiclo() {
   renderizarResumoSemanal();
 }
 
+function atualizarBarraChatResumo(resumo, hojeIso = dataIsoSaoPaulo()) {
+  const status = document.getElementById('resumoChatStatus');
+  const copiar = document.getElementById('resumoCopiarBtn');
+  const deNovo = document.getElementById('resumoCopiarDeNovoBtn');
+  if (!status || !copiar || !deNovo || !resumo) return;
+  const chave = chaveResumoSemana(resumo.semana);
+  const envios = allData.resumosSemanaisEnviados || {};
+  const envio = envioDoResumo(envios, chave);
+  const sugerir = deveSugerirResumoChat({ hojeIso, envios, chave });
+  if (envio) {
+    const quando = new Date(envio.enviadoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+    status.textContent = `Resumo desta semana já enviado em ${quando}.`;
+    copiar.classList.add('hidden');
+    deNovo.classList.remove('hidden');
+    if (diaDaSemanaIso(hojeIso) === 1 && !sugerir) {
+      status.textContent += ' Na segunda o resumo da semana fechada não é sugerido de novo.';
+    }
+  } else {
+    status.textContent = 'Copie o texto para a rotina de domingo colar no chat. Nada é enviado pelo app.';
+    copiar.classList.remove('hidden');
+    deNovo.classList.add('hidden');
+  }
+}
+
 function preencherCardResumo(resumo) {
+  resumoExibido = resumo;
+  atualizarBarraChatResumo(resumo);
   document.getElementById('resumoPeriodo').textContent =
     `${formatarDataBr(resumo.semana.inicio)} a ${formatarDataBr(resumo.semana.fim)}`;
   document.getElementById('resumoSaldo').textContent = formatarReaisDeCentavos(resumo.saldoCentavos);
@@ -979,6 +1013,37 @@ function initialize() {
       }
     });
     tabCiclo.addEventListener('click', () => mostrarAba('ciclo'));
+    const copiarTextoResumo = async (registrar) => {
+      if (!resumoExibido) return;
+      const texto = textoResumoChat(resumoExibido);
+      try {
+        if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(texto);
+        else {
+          const area = document.createElement('textarea');
+          area.value = texto;
+          document.body.appendChild(area);
+          area.select();
+          document.execCommand('copy');
+          area.remove();
+        }
+      } catch (erro) {
+        console.error(erro);
+        alert(texto);
+      }
+      if (registrar) {
+        const chave = chaveResumoSemana(resumoExibido.semana);
+        allData.resumosSemanaisEnviados = registrarEnvioResumo(
+          allData.resumosSemanaisEnviados,
+          chave,
+          new Date().toISOString(),
+        );
+        atualizarBarraChatResumo(resumoExibido);
+        showSaveButton();
+        if (userId) await handleSaveChanges();
+      }
+    };
+    document.getElementById('resumoCopiarBtn')?.addEventListener('click', () => copiarTextoResumo(true));
+    document.getElementById('resumoCopiarDeNovoBtn')?.addEventListener('click', () => copiarTextoResumo(false));
     tabResumo.addEventListener('click', () => mostrarAba('resumo'));
     document.getElementById('resumoHistorico')?.addEventListener('click', (event) => {
       const item = event.target.closest('.resumo-historico-item');
