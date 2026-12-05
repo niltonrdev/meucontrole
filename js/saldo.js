@@ -19,6 +19,9 @@ export function efeitoNoSaldoDaConta(lancamento, contaId) {
     if (lancamento.contaId === contaId) return -lancamento.valorCentavos;
     if (lancamento.contaDestinoId === contaId) return lancamento.valorCentavos;
   }
+  if (lancamento.tipo === 'ajuste' && lancamento.contaId === contaId) {
+    return lancamento.valorCentavos;
+  }
   return 0;
 }
 
@@ -41,6 +44,9 @@ export function saldosPorConta(lancamentos, contas = CONTAS_PADRAO) {
       if (mapa[lancamento.contaDestinoId] === undefined) mapa[lancamento.contaDestinoId] = 0;
       mapa[lancamento.contaId] -= lancamento.valorCentavos;
       mapa[lancamento.contaDestinoId] += lancamento.valorCentavos;
+    } else if (lancamento.tipo === 'ajuste') {
+      if (mapa[lancamento.contaId] === undefined) mapa[lancamento.contaId] = 0;
+      mapa[lancamento.contaId] += lancamento.valorCentavos;
     }
   }
   return mapa;
