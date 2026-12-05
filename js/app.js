@@ -597,6 +597,8 @@ function initialize() {
           <td class="table-cell text-center">
             <button type="button" class="saida-excluir text-red-500 text-sm" data-id="${saida.id}">Excluir</button>
           </td>`;
+        tr.className = 'saida-linha cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/60';
+        tr.dataset.id = saida.id;
         tbody.appendChild(tr);
       });
       const porCat = gastosPorCategoria(gastos);
@@ -745,6 +747,63 @@ function initialize() {
       el.classList.toggle('hidden', !msg);
     };
 
+    const adicionarLinhaItemSaida = (nome = '', valor = '') => {
+      const lista = document.getElementById('saidaItensLista');
+      if (!lista) return;
+      const row = document.createElement('div');
+      row.className = 'item-saida flex flex-wrap gap-2 items-center';
+      row.innerHTML = `
+        <input type="text" class="item-nome form-input flex-1 min-w-[10rem]" placeholder="Nome do item" value="${escapeHtmlAttr(nome)}">
+        <input type="number" step="0.01" min="0" class="item-valor form-input w-28" placeholder="Valor" value="${escapeHtmlAttr(valor)}">
+        <button type="button" class="item-remover text-sm text-red-500">Remover</button>`;
+      lista.appendChild(row);
+    };
+
+    const lerItensDoFormulario = () => {
+      const rows = document.querySelectorAll('#saidaItensLista .item-saida');
+      const itens = [];
+      for (const row of rows) {
+        const nome = row.querySelector('.item-nome')?.value.trim() || '';
+        const valorBruto = row.querySelector('.item-valor')?.value;
+        if (!nome && (valorBruto === '' || valorBruto == null)) continue;
+        const valorNum = parseFloat(valorBruto);
+        itens.push({
+          nome,
+          valor: Number.isFinite(valorNum) ? reaisParaCentavos(valorNum) : NaN,
+        });
+      }
+      return itens;
+    };
+
+    const limparItensDoFormulario = () => {
+      const lista = document.getElementById('saidaItensLista');
+      if (lista) lista.innerHTML = '';
+    };
+
+    const mostrarDetalheSaida = (saida) => {
+      const painel = document.getElementById('detalheSaida');
+      const titulo = document.getElementById('detalheSaidaTitulo');
+      const resumo = document.getElementById('detalheSaidaResumo');
+      const lista = document.getElementById('detalheSaidaItens');
+      if (!painel || !saida) return;
+      painel.classList.remove('hidden');
+      titulo.textContent = saida.descricao || 'Gasto';
+      resumo.textContent = `${saida.data} · ${formatarReaisDeCentavos(saida.valorCentavos)}`;
+      lista.innerHTML = '';
+      const itens = Array.isArray(saida.itens) ? saida.itens : [];
+      if (itens.length === 0) {
+        const li = document.createElement('li');
+        li.textContent = 'Este gasto não tem itens.';
+        lista.appendChild(li);
+        return;
+      }
+      itens.forEach((item) => {
+        const li = document.createElement('li');
+        li.textContent = `${item.nome}: ${formatarReaisDeCentavos(item.valor)}`;
+        lista.appendChild(li);
+      });
+    };
+
     const adicionarSaida = async () => {
       mostrarErroSaida('');
       const data = document.getElementById('saidaData').value;
@@ -772,6 +831,7 @@ function initialize() {
         mostrarErroSaida('Informe a forma de pagamento.');
         return;
       }
+      const itens = lerItensDoFormulario();
       try {
         const lancamento = criarLancamento({
           tipo: 'saida',
@@ -782,6 +842,7 @@ function initialize() {
           formaPagamento,
           descricao: descricao || (pagamentoFatura ? 'Pagamento da fatura' : nomeCategoria(categoria)),
           pagamentoFatura,
+          ...(itens.length > 0 ? { itens } : {}),
         });
         await persistirLancamento(lancamento);
         document.getElementById('saidaValor').value = '';
@@ -789,6 +850,7 @@ function initialize() {
         document.getElementById('saidaCategoria').value = '';
         document.getElementById('saidaForma').value = '';
         document.getElementById('saidaPagamentoFatura').checked = false;
+        limparItensDoFormulario();
       } catch (erro) {
         mostrarErroSaida(erro.message || 'Não foi possível salvar o gasto.');
       }
@@ -800,21 +862,34 @@ function initialize() {
     });
 
     document.getElementById('addSaidaBtn').addEventListener('click', adicionarSaida);
+    document.getElementById('addItemSaidaBtn')?.addEventListener('click', () => adicionarLinhaItemSaida());
+    document.getElementById('saidaItensLista')?.addEventListener('click', (event) => {
+      const botao = event.target.closest('.item-remover');
+      if (!botao) return;
+      botao.closest('.item-saida')?.remove();
+    });
     document.getElementById('tabelaSaidas').addEventListener('click', async (event) => {
       const botao = event.target.closest('.saida-excluir');
-      if (!botao) return;
-      const id = botao.dataset.id;
-      if (!confirm('Excluir este gasto?')) return;
-      try {
-        if (userId) await deleteDoc(doc(db, COLECAO_USUARIOS, userId, SUBCOLECAO_LANCAMENTOS, id));
-        else {
-          lancamentos = lancamentos.filter((l) => l.id !== id);
-          renderizarEntradas();
+      if (botao) {
+        const id = botao.dataset.id;
+        if (!confirm('Excluir este gasto?')) return;
+        try {
+          if (userId) await deleteDoc(doc(db, COLECAO_USUARIOS, userId, SUBCOLECAO_LANCAMENTOS, id));
+          else {
+            lancamentos = lancamentos.filter((l) => l.id !== id);
+            renderizarEntradas();
+          }
+          document.getElementById('detalheSaida')?.classList.add('hidden');
+        } catch (erro) {
+          console.error(erro);
+          alert('Não foi possível excluir o gasto.');
         }
-      } catch (erro) {
-        console.error(erro);
-        alert('Não foi possível excluir o gasto.');
+        return;
       }
+      const linha = event.target.closest('.saida-linha');
+      if (!linha) return;
+      const saida = lancamentos.find((l) => l.id === linha.dataset.id);
+      if (saida) mostrarDetalheSaida(saida);
     });
 
     const mostrarErroTransf = (msg) => {
