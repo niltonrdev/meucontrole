@@ -78,10 +78,14 @@
 
         <div id="painelCiclo">
             <div class="text-center mb-6">
-                <h1 class="text-3xl sm:text-4xl font-bold">Ciclo do salário</h1>
+                <h1 class="text-3xl sm:text-4xl font-bold">Visão principal</h1>
+                <div class="mt-3 flex flex-wrap items-center justify-center gap-2">
+                    <button type="button" id="visaoPrincipalCicloBtn" class="tab-ativa px-4 py-2 rounded-md text-sm font-semibold">Ciclo do salário</button>
+                    <button type="button" id="visaoPrincipalMesBtn" class="tab-inativa px-4 py-2 rounded-md text-sm font-semibold">Mês</button>
+                </div>
                 <p id="cicloPeriodo" class="mt-2 text-sm text-gray-600 dark:text-gray-400"></p>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+            <div id="painelIndicadoresCiclo" class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
                 <div class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700">
                     <h3 class="text-sm text-gray-500">Saldo atual (contas somadas)</h3>
                     <p id="cicloSaldo" class="mt-1 text-2xl font-semibold"></p>
@@ -108,7 +112,30 @@
                     <p id="cicloDiferencaMeta" class="mt-2 text-sm font-semibold hidden"></p>
                 </div>
             </div>
-            <p class="text-xs text-gray-500 text-center">A meta da semana é o disponível por dia vezes 7, para chegar ao pagamento sem estar devendo.</p>
+            <div id="painelIndicadoresMes" class="hidden">
+                <div class="flex items-center justify-center gap-4 mb-4">
+                    <button type="button" id="visaoMesAnteriorBtn" class="nav-btn p-2 rounded-md bg-white dark:bg-gray-700 shadow-sm" aria-label="Mês anterior">←</button>
+                    <h2 id="visaoMesTitulo" class="text-xl font-semibold text-center w-48"></h2>
+                    <button type="button" id="visaoMesProximoBtn" class="nav-btn p-2 rounded-md bg-white dark:bg-gray-700 shadow-sm" aria-label="Próximo mês">→</button>
+                </div>
+                <p id="visaoMesPeriodo" class="text-center text-sm text-gray-500 mb-4"></p>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
+                    <div class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700">
+                        <h3 class="text-sm text-gray-500">Entradas</h3>
+                        <p id="visaoMesEntradas" class="mt-1 text-2xl font-semibold"></p>
+                    </div>
+                    <div class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700">
+                        <h3 class="text-sm text-gray-500">Saídas</h3>
+                        <p id="visaoMesSaidas" class="mt-1 text-2xl font-semibold"></p>
+                    </div>
+                    <div class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700">
+                        <h3 class="text-sm text-gray-500">Resultado</h3>
+                        <p id="visaoMesResultado" class="mt-1 text-2xl font-semibold"></p>
+                    </div>
+                </div>
+                <p class="text-xs text-gray-500 text-center mb-6">Do dia 1º ao último dia do mês. Transferência interna não entra. Crédito pela fatura sem duplicar; reembolso só a sua parte; ajuste de conferência fora das categorias.</p>
+            </div>
+            <p id="cicloMetaRodape" class="text-xs text-gray-500 text-center">A meta da semana é o disponível por dia vezes 7, para chegar ao pagamento sem estar devendo.</p>
             <div class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700 mt-6">
                 <h2 class="text-lg font-semibold mb-2">Total por item</h2>
                 <p class="text-xs text-gray-500 mb-3">O total segue a visão aberta. Maiúsculas, acentos, espaços e plural simples não separam o item. Nome parecido só junta se você confirmar.</p>
