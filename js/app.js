@@ -47,6 +47,11 @@ import {
   reaisParaCentavos,
 } from './modelo.js';
 import { formatarReaisDeCentavos, gastosPorCategoria, saldosPorConta, valorReservadoFatura } from './saldo.js';
+import {
+  alertaChequeEspecial,
+  definirLimiteChequeEspecialBb,
+  limiteChequeEspecialBbCentavos,
+} from './cheque-especial.js';
 import { lancamentosParaGravar, previewImportacao } from './importacao.js';
 import {
   criarEntradaReembolsoPrevista,
@@ -136,6 +141,25 @@ const formatarDataBr = (iso) => {
   return `${d}/${m}/${y}`;
 };
 
+function alertaChequeBbAtual(saldoBbCentavos) {
+  return alertaChequeEspecial({
+    saldoBbCentavos,
+    limiteCentavos: limiteChequeEspecialBbCentavos(allData.contas),
+  });
+}
+
+function preencherAlertaChequeEspecial(saldoBbCentavos, ids) {
+  const alerta = alertaChequeBbAtual(saldoBbCentavos);
+  const caixa = document.getElementById(ids.caixa);
+  const msg = document.getElementById(ids.msg);
+  const lembrete = document.getElementById(ids.lembrete);
+  if (!caixa || !msg || !lembrete) return alerta;
+  caixa.classList.toggle('hidden', !alerta.ativo);
+  msg.textContent = alerta.mensagem;
+  lembrete.textContent = alerta.lembrete;
+  return alerta;
+}
+
 function renderizarCiclo() {
   const periodoEl = document.getElementById('cicloPeriodo');
   if (!periodoEl) return;
@@ -147,6 +171,11 @@ function renderizarCiclo() {
   document.getElementById('cicloSaldosContas').textContent = CONTAS_PADRAO.map(
     (c) => `${c.nome}: ${formatarReaisDeCentavos(saldos[c.id] || 0)}`,
   ).join(' · ');
+  preencherAlertaChequeEspecial(saldos.bb || 0, {
+    caixa: 'cicloChequeEspecial',
+    msg: 'cicloChequeEspecialMsg',
+    lembrete: 'cicloChequeEspecialLembrete',
+  });
   document.getElementById('cicloDias').textContent = String(ind.diasAtePagamento);
   document.getElementById('cicloProximoPagamento').textContent =
     `Próximo pagamento (última quinta): ${formatarDataBr(ind.ciclo.proximoPagamento)}`;
@@ -256,18 +285,24 @@ function renderizarConferencia() {
   if (!container || !dataEl) return;
   if (!dataEl.value) dataEl.value = semanaFechada(dataIsoSaoPaulo()).fim;
   const saldos = saldosPorConta(lancamentos);
-  container.innerHTML = CONTAS_PADRAO.map(
-    (c) => `<div class="flex flex-wrap gap-3 items-end">
+  const alertaBb = alertaChequeBbAtual(saldos.bb || 0);
+  container.innerHTML = CONTAS_PADRAO.map((c) => {
+    const extra =
+      c.id === 'bb' && alertaBb.ativo
+        ? `<p class="text-xs font-semibold text-red-700 dark:text-red-300 mt-1">${alertaBb.mensagem}</p><p class="text-xs text-red-700 dark:text-red-300">${alertaBb.lembrete}</p>`
+        : '';
+    return `<div class="flex flex-wrap gap-3 items-end">
       <div class="flex-1 min-w-[8rem]">
         <p class="text-sm font-medium">${c.nome}</p>
         <p class="text-xs text-gray-500">Calculado: ${formatarReaisDeCentavos(saldos[c.id] || 0)}</p>
+        ${extra}
       </div>
       <div>
         <label class="text-xs" for="extrato-${c.id}">Extrato (R$)</label>
         <input type="number" step="0.01" id="extrato-${c.id}" class="conferencia-extrato mt-1 block w-36 rounded-md h-10 px-3" data-conta="${c.id}">
       </div>
-    </div>`,
-  ).join('');
+    </div>`;
+  }).join('');
   const hist = document.getElementById('conferenciaHistorico');
   const vazia = document.getElementById('conferenciaHistoricoVazio');
   const lista = allData.conferencias || [];
@@ -713,12 +748,14 @@ function initialize() {
     const tabLancamentos = document.getElementById('tabLancamentos');
     const tabFixos = document.getElementById('tabFixos');
     const tabImportar = document.getElementById('tabImportar');
+    const tabConfig = document.getElementById('tabConfig');
     const voltarInicioBtn = document.getElementById('voltarInicioBtn');
     const painelCiclo = document.getElementById('painelCiclo');
     const painelResumo = document.getElementById('painelResumo');
     const painelLancamentos = document.getElementById('painelLancamentos');
     const painelFixos = document.getElementById('painelFixos');
     const painelImportar = document.getElementById('painelImportar');
+    const painelConfig = document.getElementById('painelConfig');
     const addEntradaBtn = document.getElementById('addEntradaBtn');
     const tabelaEntradas = document.getElementById('tabelaEntradas');
     const classeAba = (ativa) => `${ativa ? 'tab-ativa' : 'tab-inativa'} px-4 py-2 rounded-md text-sm font-semibold`;
@@ -730,14 +767,17 @@ function initialize() {
       painelLancamentos.classList.toggle('hidden', aba !== 'lancamentos');
       painelFixos.classList.toggle('hidden', aba !== 'fixos');
       painelImportar.classList.toggle('hidden', aba !== 'importar');
+      painelConfig?.classList.toggle('hidden', aba !== 'config');
       tabCiclo.className = classeAba(aba === 'ciclo');
       tabResumo.className = classeAba(aba === 'resumo');
       tabLancamentos.className = classeAba(aba === 'lancamentos');
       tabFixos.className = classeAba(aba === 'fixos');
       tabImportar.className = classeAba(aba === 'importar');
+      if (tabConfig) tabConfig.className = classeAba(aba === 'config');
       if (aba === 'lancamentos') renderizarEntradas();
       if (aba === 'ciclo') renderizarCiclo();
       if (aba === 'resumo') renderizarResumoSemanal();
+      if (aba === 'config') preencherConfiguracoes();
     };
 
     const preencherSelectsEntrada = () => {
@@ -765,13 +805,30 @@ function initialize() {
     const renderizarSaldoContas = () => {
       const cards = document.getElementById('cardsSaldoContas');
       const saldos = saldosPorConta(lancamentos);
-      cards.innerHTML = CONTAS_PADRAO.map(
-        (c) =>
-          `<div class="bg-white dark:bg-gray-800 rounded-lg p-4 shadow border dark:border-gray-700"><h3 class="text-sm text-gray-500">${c.nome}</h3><p class="text-xl font-semibold">${formatarReaisDeCentavos(saldos[c.id] || 0)}</p><p class="text-xs text-gray-500 mt-1">Entradas recebidas menos caixa</p></div>`,
-      ).join('');
+      const alertaBb = alertaChequeBbAtual(saldos.bb || 0);
+      cards.innerHTML = CONTAS_PADRAO.map((c) => {
+        const destaque = c.id === 'bb' && alertaBb.ativo ? ' ring-2 ring-red-500' : '';
+        const extra =
+          c.id === 'bb' && alertaBb.ativo
+            ? `<p class="text-xs font-semibold text-red-700 dark:text-red-300 mt-2">${alertaBb.mensagem}</p><p class="text-xs text-red-700 dark:text-red-300">${alertaBb.lembrete}</p>`
+            : `<p class="text-xs text-gray-500 mt-1">Entradas recebidas menos caixa</p>`;
+        return `<div class="bg-white dark:bg-gray-800 rounded-lg p-4 shadow border dark:border-gray-700${destaque}"><h3 class="text-sm text-gray-500">${c.nome}</h3><p class="text-xl font-semibold">${formatarReaisDeCentavos(saldos[c.id] || 0)}</p>${extra}</div>`;
+      }).join('');
+      preencherAlertaChequeEspecial(saldos.bb || 0, {
+        caixa: 'lancamentosChequeEspecial',
+        msg: 'lancamentosChequeEspecialMsg',
+        lembrete: 'lancamentosChequeEspecialLembrete',
+      });
       const reservado = document.getElementById('reservadoFatura');
       const valor = valorReservadoFatura(lancamentos);
       reservado.textContent = `Reservado para a fatura: ${formatarReaisDeCentavos(valor)}`;
+    };
+
+    const preencherConfiguracoes = () => {
+      const input = document.getElementById('configLimiteCheque');
+      if (!input) return;
+      const limite = limiteChequeEspecialBbCentavos(allData.contas);
+      input.value = limite ? (limite / 100).toFixed(2) : '';
     };
 
     renderizarEntradas = () => {
@@ -1239,6 +1296,26 @@ function initialize() {
     tabLancamentos.addEventListener('click', () => mostrarAba('lancamentos'));
     tabFixos.addEventListener('click', () => mostrarAba('fixos'));
     tabImportar.addEventListener('click', () => mostrarAba('importar'));
+    tabConfig?.addEventListener('click', () => mostrarAba('config'));
+    document.getElementById('configSalvarBtn')?.addEventListener('click', async () => {
+      const erroEl = document.getElementById('configErro');
+      const mostrar = (msg) => {
+        erroEl.textContent = msg || '';
+        erroEl.classList.toggle('hidden', !msg);
+      };
+      mostrar('');
+      const bruto = document.getElementById('configLimiteCheque')?.value.trim() || '0';
+      const n = parseFloat(bruto.replace(',', '.'));
+      if (!Number.isFinite(n) || n < 0) {
+        mostrar('Informe um limite maior ou igual a zero.');
+        return;
+      }
+      allData.contas = definirLimiteChequeEspecialBb(allData.contas, reaisParaCentavos(n));
+      showSaveButton();
+      renderizarCiclo();
+      renderizarEntradas();
+      if (userId) await handleSaveChanges();
+    });
     voltarInicioBtn.addEventListener('click', () => {
       appContent.classList.add('hidden');
       homePage.classList.remove('hidden');
