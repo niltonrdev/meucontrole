@@ -38,6 +38,7 @@ import {
   reaisParaCentavos,
 } from './modelo.js';
 import { formatarReaisDeCentavos, gastosPorCategoria, saldosPorConta, valorReservadoFatura } from './saldo.js';
+import { lancamentosParaGravar, previewImportacao } from './importacao.js';
 
 // Configuração pública do Firebase Web (já usada em produção; não é um segredo de servidor).
 const firebaseConfig = {
@@ -571,10 +572,12 @@ function initialize() {
     const tabCiclo = document.getElementById('tabCiclo');
     const tabLancamentos = document.getElementById('tabLancamentos');
     const tabFixos = document.getElementById('tabFixos');
+    const tabImportar = document.getElementById('tabImportar');
     const voltarInicioBtn = document.getElementById('voltarInicioBtn');
     const painelCiclo = document.getElementById('painelCiclo');
     const painelLancamentos = document.getElementById('painelLancamentos');
     const painelFixos = document.getElementById('painelFixos');
+    const painelImportar = document.getElementById('painelImportar');
     const addEntradaBtn = document.getElementById('addEntradaBtn');
     const tabelaEntradas = document.getElementById('tabelaEntradas');
     const classeAba = (ativa) => `${ativa ? 'tab-ativa' : 'tab-inativa'} px-4 py-2 rounded-md text-sm font-semibold`;
@@ -584,9 +587,11 @@ function initialize() {
       painelCiclo.classList.toggle('hidden', aba !== 'ciclo');
       painelLancamentos.classList.toggle('hidden', aba !== 'lancamentos');
       painelFixos.classList.toggle('hidden', aba !== 'fixos');
+      painelImportar.classList.toggle('hidden', aba !== 'importar');
       tabCiclo.className = classeAba(aba === 'ciclo');
       tabLancamentos.className = classeAba(aba === 'lancamentos');
       tabFixos.className = classeAba(aba === 'fixos');
+      tabImportar.className = classeAba(aba === 'importar');
       if (aba === 'lancamentos') renderizarEntradas();
       if (aba === 'ciclo') renderizarCiclo();
     };
@@ -839,9 +844,84 @@ function initialize() {
       mostrarAba('ciclo');
       mostrarDetalheItem(btn.dataset.chave);
     });
+    let previewAtual = null;
+    const mostrarErroImportar = (msg) => {
+      const el = document.getElementById('importarErro');
+      el.textContent = msg || '';
+      el.classList.toggle('hidden', !msg);
+    };
+    const renderizarPreviewImportacao = (preview) => {
+      previewAtual = preview;
+      const painel = document.getElementById('importarPreviewPainel');
+      const tbody = document.getElementById('importarPreviewTabela');
+      const resumo = document.getElementById('importarResumo');
+      const confirmar = document.getElementById('importarConfirmarBtn');
+      painel.classList.remove('hidden');
+      resumo.textContent = `${preview.qtdOk} novo(s) · ${preview.qtdIgnorado} já existente(s) ou repetido(s) · ${preview.qtdErro} com erro. Só os novos serão gravados.`;
+      tbody.innerHTML = '';
+      preview.linhas.forEach((linha) => {
+        const tr = document.createElement('tr');
+        const lanc = linha.lancamento;
+        const descricao = lanc
+          ? `${lanc.data} · ${lanc.tipo} · ${formatarReaisDeCentavos(lanc.valorCentavos)} · ${lanc.descricao || lanc.id}`
+          : '—';
+        const detalhe = linha.erros.length ? linha.erros.join(' ') : (lanc?.itens || []).map((i) => i.nome).join(', ') || 'sem itens';
+        tr.innerHTML = `<td class="table-cell">${linha.numero}</td>
+          <td class="table-cell">${linha.status}</td>
+          <td class="table-cell">${escapeHtmlAttr(descricao)}</td>
+          <td class="table-cell">${escapeHtmlAttr(detalhe)}</td>`;
+        tbody.appendChild(tr);
+      });
+      confirmar.disabled = preview.qtdOk === 0;
+    };
+    const gerarPreviewImportacao = () => {
+      mostrarErroImportar('');
+      document.getElementById('importarStatus').textContent = '';
+      const texto = document.getElementById('importarTexto').value;
+      if (!texto.trim()) {
+        mostrarErroImportar('Cole o texto ou escolha um arquivo.');
+        return;
+      }
+      const ids = lancamentos.map((l) => l.id);
+      renderizarPreviewImportacao(previewImportacao(texto, ids));
+    };
+    document.getElementById('importarPreviewBtn')?.addEventListener('click', gerarPreviewImportacao);
+    document.getElementById('importarArquivo')?.addEventListener('change', async (event) => {
+      const arquivo = event.target.files?.[0];
+      if (!arquivo) return;
+      const texto = await arquivo.text();
+      document.getElementById('importarTexto').value = texto;
+      gerarPreviewImportacao();
+    });
+    document.getElementById('importarConfirmarBtn')?.addEventListener('click', async () => {
+      const novos = lancamentosParaGravar(previewAtual);
+      if (!novos.length) {
+        mostrarErroImportar('Nenhum lançamento novo para gravar.');
+        return;
+      }
+      const confirmar = document.getElementById('importarConfirmarBtn');
+      confirmar.disabled = true;
+      document.getElementById('importarStatus').textContent = 'Gravando…';
+      try {
+        for (const lancamento of novos) {
+          await persistirLancamento(lancamento);
+        }
+        renderizarCiclo();
+        renderizarEntradas();
+        const ids = lancamentos.map((l) => l.id);
+        renderizarPreviewImportacao(previewImportacao(document.getElementById('importarTexto').value, ids));
+        document.getElementById('importarStatus').textContent =
+          `${novos.length} lançamento(s) gravado(s). Indicadores recalculados. Reenvio com o mesmo id será ignorado.`;
+      } catch (erro) {
+        console.error(erro);
+        mostrarErroImportar(erro.message || 'Não foi possível gravar a importação.');
+        confirmar.disabled = false;
+      }
+    });
     tabCiclo.addEventListener('click', () => mostrarAba('ciclo'));
     tabLancamentos.addEventListener('click', () => mostrarAba('lancamentos'));
     tabFixos.addEventListener('click', () => mostrarAba('fixos'));
+    tabImportar.addEventListener('click', () => mostrarAba('importar'));
     voltarInicioBtn.addEventListener('click', () => {
       appContent.classList.add('hidden');
       homePage.classList.remove('hidden');
