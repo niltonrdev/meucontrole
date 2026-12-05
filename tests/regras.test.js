@@ -96,6 +96,23 @@ describe('regras Firestore (emulador)', () => {
     );
   });
 
+  it('o dono cria transferência interna com conta de destino', async () => {
+    const id = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeee02';
+    const db = env.authenticatedContext('uid-nilton').firestore();
+    await assertSucceeds(
+      setDoc(
+        doc(db, `users/uid-nilton/lancamentos/${id}`),
+        lancamentoOk(id, {
+          tipo: 'transferencia',
+          contaId: 'nubank-pj',
+          contaDestinoId: 'mercado-pago',
+          categoria: 'outros',
+          formaPagamento: '',
+        }),
+      ),
+    );
+  });
+
   it('o dono cria lançamento válido na subcoleção (id do doc = id do lançamento)', async () => {
     const id = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
     const db = env.authenticatedContext('uid-nilton').firestore();

@@ -146,6 +146,15 @@ export function validarLancamento(lancamento) {
     }
     if (lancamento.valorCentavos <= 0) return 'valor da entrada deve ser maior que zero.';
   }
+  if (lancamento.tipo === 'transferencia') {
+    if (!CONTA_IDS.includes(lancamento.contaId) || !CONTA_IDS.includes(lancamento.contaDestinoId)) {
+      return 'transferência só entre BB, Nubank PJ e Mercado Pago.';
+    }
+    if (lancamento.contaId === lancamento.contaDestinoId) {
+      return 'conta de destino deve ser diferente da origem.';
+    }
+    if (lancamento.valorCentavos <= 0) return 'valor da transferência deve ser maior que zero.';
+  }
   if (lancamento.tipo === 'saida' && !lancamento.pagamentoFatura) {
     if (!lancamento.categoria || !CATEGORIA_IDS.includes(lancamento.categoria)) {
       return 'informe a categoria (comida fora, mercado, transporte, lazer ou outros).';

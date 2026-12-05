@@ -171,6 +171,24 @@ describe('lançamentos tipados (RN-01)', () => {
     assert.equal(CONTAS_PADRAO.length, 3);
   });
 
+  it('rejeita transferência para a mesma conta', () => {
+    assert.match(
+      validarLancamento({
+        id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+        tipo: 'transferencia',
+        data: '2026-10-30',
+        valorCentavos: 100,
+        contaId: 'bb',
+        contaDestinoId: 'bb',
+        categoria: 'outros',
+        formaPagamento: '',
+        descricao: 'x',
+        reembolsoAReceber: false,
+      }),
+      /destino/i,
+    );
+  });
+
   it('não grava saída sem categoria ou sem forma de pagamento (US-02)', () => {
     const base = {
       id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
