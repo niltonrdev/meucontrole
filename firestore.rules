@@ -13,7 +13,8 @@ service cloud.firestore {
       let d = request.resource.data;
       return d.keys().hasOnly([
           'id', 'tipo', 'data', 'valorCentavos', 'contaId', 'categoria',
-          'formaPagamento', 'descricao', 'reembolsoAReceber', 'itens'
+          'formaPagamento', 'descricao', 'reembolsoAReceber', 'itens',
+          'situacao', 'origemEntrada', 'contaDestinoId', 'pagamentoFatura'
         ])
         && d.keys().hasAll([
           'id', 'tipo', 'data', 'valorCentavos', 'contaId', 'categoria',
@@ -31,7 +32,11 @@ service cloud.firestore {
         && d.formaPagamento is string
         && d.descricao is string
         && d.reembolsoAReceber is bool
-        && (!('itens' in d) || itensValido(d.itens));
+        && (!('itens' in d) || itensValido(d.itens))
+        && (!('situacao' in d) || d.situacao in ['prevista', 'recebida'])
+        && (!('origemEntrada' in d) || d.origemEntrada in ['salario', 'esposa', 'servico', 'reembolso'])
+        && (!('contaDestinoId' in d) || (d.contaDestinoId is string && d.contaDestinoId.size() > 0))
+        && (!('pagamentoFatura' in d) || d.pagamentoFatura is bool);
     }
 
     function itensValido(itens) {

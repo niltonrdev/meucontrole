@@ -6,9 +6,25 @@ import {
   signInWithPopup,
   signOut,
 } from 'https://www.gstatic.com/firebasejs/9.17.1/firebase-auth.js';
-import { getFirestore, doc, onSnapshot, setDoc } from 'https://www.gstatic.com/firebasejs/9.17.1/firebase-firestore.js';
-import { formatarMesAno, partesDataSaoPaulo, chaveMes, somarMeses } from './fuso.js';
-import { COLECAO_USUARIOS, prepararDocumentoUsuario } from './modelo.js';
+import {
+  getFirestore,
+  doc,
+  collection,
+  onSnapshot,
+  setDoc,
+  deleteDoc,
+} from 'https://www.gstatic.com/firebasejs/9.17.1/firebase-firestore.js';
+import { formatarMesAno, partesDataSaoPaulo, chaveMes, somarMeses, dataIsoSaoPaulo } from './fuso.js';
+import {
+  COLECAO_USUARIOS,
+  CONTAS_PADRAO,
+  ORIGENS_ENTRADA,
+  SUBCOLECAO_LANCAMENTOS,
+  criarLancamento,
+  prepararDocumentoUsuario,
+  reaisParaCentavos,
+} from './modelo.js';
+import { formatarReaisDeCentavos, saldosPorConta } from './saldo.js';
 
 // Configuração pública do Firebase Web (já usada em produção; não é um segredo de servidor).
 const firebaseConfig = {
@@ -68,13 +84,17 @@ const [
 ].map((id) => document.getElementById(id));
 
 let allData = {};
+let lancamentos = [];
 const hojeSp = partesDataSaoPaulo();
 let visaoMes = { year: hojeSp.year, month: hojeSp.month };
 let userId = null;
 let db;
 let auth;
 let unsubscribe;
+let unsubscribeLancamentos;
 let hasUnsavedChanges = false;
+let abaAtual = 'fixos';
+let renderizarEntradas = () => {};
 
 const getMonthKey = () => chaveMes(visaoMes.year, visaoMes.month);
 const formatarMoeda = (valor) => (valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -306,6 +326,7 @@ function initialize() {
       homePage.classList.add('flex');
 
       if (unsubscribe) unsubscribe();
+      if (unsubscribeLancamentos) unsubscribeLancamentos();
 
       if (user) {
         userId = user.uid;
@@ -317,9 +338,17 @@ function initialize() {
           allData = prepararDocumentoUsuario(snap.exists() ? snap.data() : {});
           displayMonthData();
         });
+        unsubscribeLancamentos = onSnapshot(
+          collection(db, COLECAO_USUARIOS, userId, SUBCOLECAO_LANCAMENTOS),
+          (snap) => {
+            lancamentos = snap.docs.map((d) => d.data());
+            if (abaAtual === 'lancamentos') renderizarEntradas();
+          },
+        );
       } else {
         userId = null;
         allData = prepararDocumentoUsuario({});
+        lancamentos = [];
         hasUnsavedChanges = false;
         saveChangesBtn.classList.add('hidden');
         saveStatusText.textContent = '';
@@ -345,6 +374,162 @@ function initialize() {
     prevMonthBtn.addEventListener('click', () => handleMonthChange(-1));
     nextMonthBtn.addEventListener('click', () => handleMonthChange(1));
     copyMonthBtn.addEventListener('click', handleCopyToNextMonth);
+
+    const tabLancamentos = document.getElementById('tabLancamentos');
+    const tabFixos = document.getElementById('tabFixos');
+    const voltarInicioBtn = document.getElementById('voltarInicioBtn');
+    const painelLancamentos = document.getElementById('painelLancamentos');
+    const painelFixos = document.getElementById('painelFixos');
+    const addEntradaBtn = document.getElementById('addEntradaBtn');
+    const tabelaEntradas = document.getElementById('tabelaEntradas');
+
+    const mostrarAba = (aba) => {
+      abaAtual = aba;
+      const emLancamentos = aba === 'lancamentos';
+      painelLancamentos.classList.toggle('hidden', !emLancamentos);
+      painelFixos.classList.toggle('hidden', emLancamentos);
+      tabLancamentos.className = `${emLancamentos ? 'tab-ativa' : 'tab-inativa'} px-4 py-2 rounded-md text-sm font-semibold`;
+      tabFixos.className = `${emLancamentos ? 'tab-inativa' : 'tab-ativa'} px-4 py-2 rounded-md text-sm font-semibold`;
+      if (emLancamentos) renderizarEntradas();
+    };
+
+    const preencherSelectsEntrada = () => {
+      const contaSel = document.getElementById('entradaConta');
+      const origemSel = document.getElementById('entradaOrigem');
+      contaSel.innerHTML = CONTAS_PADRAO.map((c) => `<option value="${c.id}">${c.nome}</option>`).join('');
+      origemSel.innerHTML = ORIGENS_ENTRADA.map((o) => `<option value="${o.id}">${o.nome}</option>`).join('');
+      document.getElementById('entradaData').value = dataIsoSaoPaulo();
+    };
+
+    const nomeConta = (id) => CONTAS_PADRAO.find((c) => c.id === id)?.nome || id;
+
+    const renderizarSaldoContas = () => {
+      const cards = document.getElementById('cardsSaldoContas');
+      const saldos = saldosPorConta(lancamentos);
+      cards.innerHTML = CONTAS_PADRAO.map(
+        (c) =>
+          `<div class="bg-white dark:bg-gray-800 rounded-lg p-4 shadow border dark:border-gray-700"><h3 class="text-sm text-gray-500">${c.nome}</h3><p class="text-xl font-semibold">${formatarReaisDeCentavos(saldos[c.id] || 0)}</p><p class="text-xs text-gray-500 mt-1">Só entradas recebidas</p></div>`,
+      ).join('');
+    };
+
+    renderizarEntradas = () => {
+      const tbody = document.getElementById('tabelaEntradas');
+      const vazia = document.getElementById('tabelaEntradasVazia');
+      const entradas = lancamentos
+        .filter((l) => l.tipo === 'entrada')
+        .sort((a, b) => String(b.data).localeCompare(String(a.data)));
+      tbody.innerHTML = '';
+      vazia.style.display = entradas.length === 0 ? 'block' : 'none';
+      entradas.forEach((entrada) => {
+        const tr = document.createElement('tr');
+        const prevista = entrada.situacao === 'prevista';
+        tr.innerHTML = `
+          <td class="table-cell text-sm">${entrada.data}</td>
+          <td class="table-cell text-sm">${escapeHtmlAttr(entrada.descricao || ORIGENS_ENTRADA.find((o) => o.id === entrada.origemEntrada)?.nome || '')}</td>
+          <td class="table-cell text-sm">${nomeConta(entrada.contaId)}</td>
+          <td class="table-cell text-sm">${formatarReaisDeCentavos(entrada.valorCentavos)}</td>
+          <td class="table-cell text-sm">${prevista ? 'Prevista (fora do saldo)' : 'Recebida'}</td>
+          <td class="table-cell text-center space-x-2">
+            <button type="button" class="entrada-situacao text-indigo-600 text-sm font-semibold" data-id="${entrada.id}">${prevista ? 'Marcar como recebida' : 'Desmarcar recebimento'}</button>
+            <button type="button" class="entrada-excluir text-red-500 text-sm" data-id="${entrada.id}">Excluir</button>
+          </td>`;
+        tbody.appendChild(tr);
+      });
+      renderizarSaldoContas();
+    };
+
+    const mostrarErroEntrada = (msg) => {
+      const el = document.getElementById('entradaErro');
+      el.textContent = msg || '';
+      el.classList.toggle('hidden', !msg);
+    };
+
+    const persistirLancamento = async (lancamento) => {
+      if (!userId) {
+        const idx = lancamentos.findIndex((l) => l.id === lancamento.id);
+        if (idx >= 0) lancamentos[idx] = lancamento;
+        else lancamentos = [...lancamentos, lancamento];
+        renderizarEntradas();
+        return;
+      }
+      await setDoc(doc(db, COLECAO_USUARIOS, userId, SUBCOLECAO_LANCAMENTOS, lancamento.id), lancamento);
+    };
+
+    const adicionarEntrada = async () => {
+      mostrarErroEntrada('');
+      const data = document.getElementById('entradaData').value;
+      const valor = parseFloat(document.getElementById('entradaValor').value);
+      const contaId = document.getElementById('entradaConta').value;
+      const origemEntrada = document.getElementById('entradaOrigem').value;
+      const situacao = document.getElementById('entradaSituacao').value;
+      const descricao = document.getElementById('entradaDescricao').value.trim();
+      if (!data) {
+        mostrarErroEntrada('Informe a data.');
+        return;
+      }
+      if (isNaN(valor) || valor <= 0) {
+        mostrarErroEntrada('Informe um valor válido.');
+        return;
+      }
+      try {
+        const lancamento = criarLancamento({
+          tipo: 'entrada',
+          data,
+          valorCentavos: reaisParaCentavos(valor),
+          contaId,
+          origemEntrada,
+          situacao,
+          descricao: descricao || ORIGENS_ENTRADA.find((o) => o.id === origemEntrada)?.nome || 'Entrada',
+        });
+        await persistirLancamento(lancamento);
+        document.getElementById('entradaValor').value = '';
+        document.getElementById('entradaDescricao').value = '';
+        if (!userId) renderizarEntradas();
+      } catch (erro) {
+        mostrarErroEntrada(erro.message || 'Não foi possível salvar a entrada.');
+      }
+    };
+
+    tabelaEntradas.addEventListener('click', async (event) => {
+      const botaoSit = event.target.closest('.entrada-situacao');
+      const botaoExc = event.target.closest('.entrada-excluir');
+      const id = botaoSit?.dataset.id || botaoExc?.dataset.id;
+      if (!id) return;
+      const atual = lancamentos.find((l) => l.id === id);
+      if (!atual) return;
+      try {
+        if (botaoSit) {
+          const proxima = atual.situacao === 'recebida' ? 'prevista' : 'recebida';
+          await persistirLancamento({ ...atual, situacao: proxima });
+          if (!userId) {
+            atual.situacao = proxima;
+            renderizarEntradas();
+          }
+        } else if (botaoExc) {
+          if (!confirm('Excluir esta entrada?')) return;
+          if (userId) {
+            await deleteDoc(doc(db, COLECAO_USUARIOS, userId, SUBCOLECAO_LANCAMENTOS, id));
+          } else {
+            lancamentos = lancamentos.filter((l) => l.id !== id);
+            renderizarEntradas();
+          }
+        }
+      } catch (erro) {
+        console.error(erro);
+        alert('Não foi possível atualizar a entrada.');
+      }
+    });
+
+    tabLancamentos.addEventListener('click', () => mostrarAba('lancamentos'));
+    tabFixos.addEventListener('click', () => mostrarAba('fixos'));
+    voltarInicioBtn.addEventListener('click', () => {
+      appContent.classList.add('hidden');
+      homePage.classList.remove('hidden');
+      homePage.classList.add('flex');
+    });
+    addEntradaBtn.addEventListener('click', adicionarEntrada);
+    preencherSelectsEntrada();
+    mostrarAba('fixos');
 
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

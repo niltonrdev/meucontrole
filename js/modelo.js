@@ -25,6 +25,25 @@ export const CONTAS_PADRAO = Object.freeze([
 
 export const CONTA_IDS = Object.freeze(CONTAS_PADRAO.map((c) => c.id));
 
+/** RN-07: só a entrada recebida entra no saldo atual. */
+export const SITUACOES_ENTRADA = Object.freeze(['prevista', 'recebida']);
+
+export const ORIGENS_ENTRADA = Object.freeze([
+  { id: 'salario', nome: 'Salário' },
+  { id: 'esposa', nome: 'Parte da esposa' },
+  { id: 'servico', nome: 'Serviço avulso' },
+  { id: 'reembolso', nome: 'Reembolso' },
+]);
+
+export const ORIGEM_ENTRADA_IDS = Object.freeze(ORIGENS_ENTRADA.map((o) => o.id));
+
+export const FORMAS_PAGAMENTO = Object.freeze([
+  { id: 'debito_pix_bb', nome: 'Débito/Pix BB' },
+  { id: 'credito_mercado_pago', nome: 'Crédito Mercado Pago' },
+]);
+
+export const FORMA_PAGAMENTO_IDS = Object.freeze(FORMAS_PAGAMENTO.map((f) => f.id));
+
 /**
  * Lançamentos NÃO ficam no documento users/{uid}.
  * O botão "Salvar Alterações" faz setDoc do documento inteiro (sem merge).
@@ -62,7 +81,7 @@ export function centavosParaReais(centavos) {
  */
 export function criarLancamento(campos = {}) {
   const tipo = campos.tipo;
-  const categoria = campos.categoria;
+  const categoria = campos.categoria || (tipo === 'entrada' || tipo === 'transferencia' || tipo === 'ajuste' ? 'outros' : campos.categoria);
   const valorCentavos = campos.valorCentavos;
   const itens = Array.isArray(campos.itens)
     ? campos.itens.map((item) => ({
@@ -82,6 +101,17 @@ export function criarLancamento(campos = {}) {
     descricao: campos.descricao ?? '',
     reembolsoAReceber: Boolean(campos.reembolsoAReceber),
   };
+
+  if (tipo === 'entrada') {
+    lancamento.situacao = campos.situacao;
+    lancamento.origemEntrada = campos.origemEntrada;
+  }
+  if (tipo === 'transferencia' && campos.contaDestinoId) {
+    lancamento.contaDestinoId = campos.contaDestinoId;
+  }
+  if (campos.pagamentoFatura) {
+    lancamento.pagamentoFatura = true;
+  }
 
   if (itens.length > 0) {
     lancamento.itens = itens;
@@ -107,6 +137,18 @@ export function validarLancamento(lancamento) {
   if (typeof lancamento.formaPagamento !== 'string') return 'forma de pagamento inválida.';
   if (typeof lancamento.descricao !== 'string') return 'descrição inválida.';
   if (typeof lancamento.reembolsoAReceber !== 'boolean') return 'reembolsoAReceber deve ser boolean.';
+  if (lancamento.tipo === 'entrada') {
+    if (!SITUACOES_ENTRADA.includes(lancamento.situacao)) {
+      return 'situação da entrada deve ser prevista ou recebida (RN-07).';
+    }
+    if (!ORIGEM_ENTRADA_IDS.includes(lancamento.origemEntrada)) {
+      return 'informe a origem da entrada (salário, parte da esposa, serviço ou reembolso).';
+    }
+    if (lancamento.valorCentavos <= 0) return 'valor da entrada deve ser maior que zero.';
+  }
+  if (lancamento.situacao !== undefined && lancamento.tipo !== 'entrada') {
+    return 'situação só se aplica a entradas.';
+  }
   if (lancamento.itens !== undefined) {
     if (!Array.isArray(lancamento.itens)) return 'itens deve ser uma lista.';
     for (const item of lancamento.itens) {

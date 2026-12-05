@@ -79,6 +79,23 @@ describe('regras Firestore (emulador)', () => {
     await assertFails(setDoc(doc(outro, 'users', 'uid-nilton'), { x: 1 }));
   });
 
+  it('o dono cria entrada prevista com origem e situação', async () => {
+    const id = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeee01';
+    const db = env.authenticatedContext('uid-nilton').firestore();
+    await assertSucceeds(
+      setDoc(
+        doc(db, `users/uid-nilton/lancamentos/${id}`),
+        lancamentoOk(id, {
+          tipo: 'entrada',
+          situacao: 'prevista',
+          origemEntrada: 'salario',
+          categoria: 'outros',
+          formaPagamento: '',
+        }),
+      ),
+    );
+  });
+
   it('o dono cria lançamento válido na subcoleção (id do doc = id do lançamento)', async () => {
     const id = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
     const db = env.authenticatedContext('uid-nilton').firestore();
