@@ -10,6 +10,9 @@ export function efeitoNoSaldoDaConta(lancamento, contaId) {
     return lancamento.valorCentavos;
   }
   if (lancamento.tipo === 'saida' && lancamento.contaId === contaId) {
+    if (lancamento.formaPagamento === 'credito_mercado_pago' && !lancamento.pagamentoFatura) {
+      return 0;
+    }
     return -lancamento.valorCentavos;
   }
   if (lancamento.tipo === 'transferencia') {
@@ -28,7 +31,11 @@ export function saldosPorConta(lancamentos, contas = CONTAS_PADRAO) {
       mapa[lancamento.contaId] += lancamento.valorCentavos;
     } else if (lancamento.tipo === 'saida') {
       if (mapa[lancamento.contaId] === undefined) mapa[lancamento.contaId] = 0;
-      mapa[lancamento.contaId] -= lancamento.valorCentavos;
+      if (lancamento.formaPagamento === 'credito_mercado_pago' && !lancamento.pagamentoFatura) {
+        // RN-03/RN-05: compra no crédito não sai do caixa agora; fica reservada para a fatura.
+      } else {
+        mapa[lancamento.contaId] -= lancamento.valorCentavos;
+      }
     } else if (lancamento.tipo === 'transferencia') {
       if (mapa[lancamento.contaId] === undefined) mapa[lancamento.contaId] = 0;
       if (mapa[lancamento.contaDestinoId] === undefined) mapa[lancamento.contaDestinoId] = 0;
@@ -59,6 +66,18 @@ export function totaisDoPeriodo(lancamentos) {
     saidasCentavos,
     resultadoCentavos: entradasCentavos - saidasCentavos,
   };
+}
+
+/** RN-05: compras no crédito ainda não cobertas pelo pagamento da fatura. */
+export function valorReservadoFatura(lancamentos) {
+  let compras = 0;
+  let pagos = 0;
+  for (const lancamento of lancamentos || []) {
+    if (lancamento.tipo !== 'saida') continue;
+    if (lancamento.pagamentoFatura) pagos += lancamento.valorCentavos;
+    else if (lancamento.formaPagamento === 'credito_mercado_pago') compras += lancamento.valorCentavos;
+  }
+  return Math.max(0, compras - pagos);
 }
 
 export function gastosPorCategoria(lancamentos) {
