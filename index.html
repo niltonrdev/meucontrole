@@ -68,6 +68,7 @@
     <div id="appContent" class="max-w-5xl mx-auto hidden p-4 sm:p-6 lg:p-8">
         <div class="flex flex-wrap items-center justify-center gap-2 mb-6">
             <button type="button" id="tabCiclo" class="tab-ativa px-4 py-2 rounded-md text-sm font-semibold">Ciclo do salário</button>
+            <button type="button" id="tabResumo" class="tab-inativa px-4 py-2 rounded-md text-sm font-semibold">Resumo semanal</button>
             <button type="button" id="tabLancamentos" class="tab-inativa px-4 py-2 rounded-md text-sm font-semibold">Lançamentos</button>
             <button type="button" id="tabFixos" class="tab-inativa px-4 py-2 rounded-md text-sm font-semibold">Gastos fixos</button>
             <button type="button" id="tabImportar" class="tab-inativa px-4 py-2 rounded-md text-sm font-semibold">Importar do Finanças</button>
@@ -125,6 +126,45 @@
                     </div>
                     <p class="text-xs text-gray-500 mt-2">Variações como “gatorade 500ml” ficam em item novo até você dizer que é o mesmo.</p>
                 </div>
+            </div>
+        </div>
+
+        <div id="painelResumo" class="hidden">
+            <div class="text-center mb-6">
+                <h1 class="text-3xl sm:text-4xl font-bold">Resumo semanal</h1>
+                <p id="resumoPeriodo" class="mt-2 text-sm text-gray-600 dark:text-gray-400"></p>
+                <p class="mt-1 text-xs text-gray-500">Semana fechada: segunda a domingo. Os números são os do fechamento de domingo.</p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+                <div class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700">
+                    <h3 class="text-sm text-gray-500">Saldo no domingo</h3>
+                    <p id="resumoSaldo" class="mt-1 text-2xl font-semibold"></p>
+                </div>
+                <div class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700">
+                    <h3 class="text-sm text-gray-500">Dias até o pagamento</h3>
+                    <p id="resumoDias" class="mt-1 text-2xl font-semibold"></p>
+                    <p id="resumoProximoPagamento" class="mt-2 text-xs text-gray-500"></p>
+                </div>
+                <div class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700">
+                    <h3 class="text-sm text-gray-500">Disponível por dia</h3>
+                    <p id="resumoDisponivel" class="mt-1 text-2xl font-semibold"></p>
+                </div>
+                <div id="resumoMetaCard" class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700">
+                    <h3 class="text-sm text-gray-500">Gasto da semana × meta</h3>
+                    <p id="resumoGasto" class="mt-1 text-2xl font-semibold"></p>
+                    <p id="resumoMeta" class="mt-2 text-sm"></p>
+                    <p id="resumoDiferenca" class="mt-2 text-sm font-semibold"></p>
+                </div>
+            </div>
+            <div class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700 mb-6">
+                <h2 class="text-lg font-semibold mb-2">Três maiores categorias</h2>
+                <ul id="resumoCategorias" class="text-sm space-y-1"></ul>
+                <p id="resumoCategoriasVazia" class="text-sm text-gray-500 hidden">Nenhum gasto variável nesta semana.</p>
+            </div>
+            <div class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700">
+                <h2 class="text-lg font-semibold mb-2">Semanas anteriores do ciclo</h2>
+                <ul id="resumoHistorico" class="divide-y divide-gray-100 dark:divide-gray-700"></ul>
+                <p id="resumoHistoricoVazio" class="text-sm text-gray-500 hidden">Ainda não há outra semana fechada neste ciclo.</p>
             </div>
         </div>
 
