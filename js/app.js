@@ -15,7 +15,8 @@ import {
   deleteDoc,
 } from 'https://www.gstatic.com/firebasejs/9.17.1/firebase-firestore.js';
 import { formatarMesAno, partesDataSaoPaulo, chaveMes, somarMeses, dataIsoSaoPaulo } from './fuso.js';
-import { cicloDoSalario, diaDaSemanaIso } from './ciclo.js';
+import { cicloDoSalario, diaDaSemanaIso, semanaFechada } from './ciclo.js';
+import { confirmarConferencia } from './conferencia.js';
 import { indicadoresDoCiclo } from './indicadores.js';
 import {
   chaveResumoSemana,
@@ -235,6 +236,46 @@ function renderizarResumoSemanal() {
     const cats = item.categorias.map((c) => c.nome).join(', ') || 'sem categorias';
     li.innerHTML = `<span class="font-semibold">${formatarDataBr(item.semana.inicio)} a ${formatarDataBr(item.semana.fim)}</span>
       <span class="block text-sm text-gray-500">Gasto ${formatarReaisDeCentavos(item.gastoSemanaCentavos)} · meta ${formatarReaisDeCentavos(item.metaSemanaCentavos)} · ${cats}</span>`;
+    hist.appendChild(li);
+  });
+  renderizarConferencia();
+}
+
+function renderizarConferencia() {
+  const container = document.getElementById('conferenciaContas');
+  const dataEl = document.getElementById('conferenciaData');
+  if (!container || !dataEl) return;
+  if (!dataEl.value) dataEl.value = semanaFechada(dataIsoSaoPaulo()).fim;
+  const saldos = saldosPorConta(lancamentos);
+  container.innerHTML = CONTAS_PADRAO.map(
+    (c) => `<div class="flex flex-wrap gap-3 items-end">
+      <div class="flex-1 min-w-[8rem]">
+        <p class="text-sm font-medium">${c.nome}</p>
+        <p class="text-xs text-gray-500">Calculado: ${formatarReaisDeCentavos(saldos[c.id] || 0)}</p>
+      </div>
+      <div>
+        <label class="text-xs" for="extrato-${c.id}">Extrato (R$)</label>
+        <input type="number" step="0.01" id="extrato-${c.id}" class="conferencia-extrato mt-1 block w-36 rounded-md h-10 px-3" data-conta="${c.id}">
+      </div>
+    </div>`,
+  ).join('');
+  const hist = document.getElementById('conferenciaHistorico');
+  const vazia = document.getElementById('conferenciaHistoricoVazio');
+  const lista = allData.conferencias || [];
+  hist.innerHTML = '';
+  vazia.classList.toggle('hidden', lista.length > 0);
+  lista.forEach((conf) => {
+    const li = document.createElement('li');
+    const detalhes = (conf.contas || [])
+      .map((item) => {
+        const nome = CONTAS_PADRAO.find((c) => c.id === item.contaId)?.nome || item.contaId;
+        const ajuste = item.diferencaCentavos
+          ? `ajuste ${formatarReaisDeCentavos(item.diferencaCentavos)}`
+          : 'sem ajuste';
+        return `${nome}: extrato ${formatarReaisDeCentavos(item.saldoExtratoCentavos)} (${ajuste})`;
+      })
+      .join(' · ');
+    li.textContent = `${formatarDataBr(conf.data)} · ${detalhes}`;
     hist.appendChild(li);
   });
 }
@@ -805,6 +846,25 @@ function initialize() {
           <button type="button" class="transf-excluir text-red-500" data-id="${t.id}">Excluir</button>`;
         lista.appendChild(li);
       });
+      renderizarAjustes();
+    };
+
+    const renderizarAjustes = () => {
+      const lista = document.getElementById('listaAjustes');
+      const vazia = document.getElementById('ajustesVazia');
+      if (!lista) return;
+      const ajustes = lancamentos
+        .filter((l) => l.tipo === 'ajuste')
+        .sort((a, b) => String(b.data).localeCompare(String(a.data)));
+      lista.innerHTML = '';
+      vazia.style.display = ajustes.length === 0 ? 'block' : 'none';
+      ajustes.forEach((a) => {
+        const li = document.createElement('li');
+        li.className = 'py-2 flex justify-between gap-2 text-sm';
+        li.innerHTML = `<span>${a.data} · ${nomeConta(a.contaId)} · ${formatarReaisDeCentavos(a.valorCentavos)} · ${escapeHtmlAttr(a.descricao || 'Ajuste')}</span>
+          <button type="button" class="ajuste-excluir text-red-500" data-id="${a.id}">Excluir</button>`;
+        lista.appendChild(li);
+      });
     };
 
     const mostrarErroEntrada = (msg) => {
@@ -846,6 +906,65 @@ function initialize() {
       await setDoc(doc(db, COLECAO_USUARIOS, userId, SUBCOLECAO_LANCAMENTOS, lancamento.id), lancamento);
       await aplicarAvancoSeSalarioRecebido(anterior, lancamento);
     };
+
+    document.getElementById('conferenciaConfirmarBtn')?.addEventListener('click', async () => {
+      const erroEl = document.getElementById('conferenciaErro');
+      const mostrar = (msg) => {
+        erroEl.textContent = msg || '';
+        erroEl.classList.toggle('hidden', !msg);
+      };
+      mostrar('');
+      const data = document.getElementById('conferenciaData').value;
+      const extratosCentavos = {};
+      document.querySelectorAll('.conferencia-extrato').forEach((input) => {
+        const bruto = input.value.trim();
+        if (bruto === '') return;
+        const n = parseFloat(bruto.replace(',', '.'));
+        if (!Number.isFinite(n)) return;
+        extratosCentavos[input.dataset.conta] = reaisParaCentavos(n);
+      });
+      const resultado = confirmarConferencia({
+        lancamentos,
+        data,
+        extratosCentavos,
+        historico: allData.conferencias || [],
+      });
+      if (resultado.erro) {
+        mostrar(resultado.erro);
+        return;
+      }
+      try {
+        for (const ajuste of resultado.ajustes) {
+          await persistirLancamento(ajuste);
+        }
+        allData.conferencias = resultado.historico;
+        renderizarConferencia();
+        renderizarCiclo();
+        renderizarEntradas();
+        showSaveButton();
+        if (userId) await handleSaveChanges();
+      } catch (erro) {
+        console.error(erro);
+        mostrar(erro.message || 'Não foi possível gravar a conferência.');
+      }
+    });
+
+    document.getElementById('listaAjustes')?.addEventListener('click', async (event) => {
+      const botao = event.target.closest('.ajuste-excluir');
+      if (!botao) return;
+      if (!confirm('Excluir este ajuste?')) return;
+      const id = botao.dataset.id;
+      try {
+        if (userId) await deleteDoc(doc(db, COLECAO_USUARIOS, userId, SUBCOLECAO_LANCAMENTOS, id));
+        else {
+          lancamentos = lancamentos.filter((l) => l.id !== id);
+          renderizarEntradas();
+        }
+      } catch (erro) {
+        console.error(erro);
+        alert('Não foi possível excluir o ajuste.');
+      }
+    });
 
     const adicionarEntrada = async () => {
       mostrarErroEntrada('');
