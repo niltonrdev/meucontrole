@@ -3,7 +3,9 @@ import {
   getAuth,
   onAuthStateChanged,
   GoogleAuthProvider,
+  getRedirectResult,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
 } from 'https://www.gstatic.com/firebasejs/9.17.1/firebase-auth.js';
 import {
@@ -62,16 +64,9 @@ import {
   valorAReceberCentavos,
   valorGastoNiltonCentavos,
 } from './reembolso.js';
+import { FIREBASE_WEB_CONFIG } from './firebase-publico.js';
 
-// Configuração pública do Firebase Web (já usada em produção; não é um segredo de servidor).
-const firebaseConfig = {
-  apiKey: 'AIzaSyA-CCBbgUoYZP4JeuKtaJPpvuKRBzy_khw',
-  authDomain: 'meucontrolenrn.firebaseapp.com',
-  projectId: 'meucontrolenrn',
-  storageBucket: 'meucontrolenrn.appspot.com',
-  messagingSenderId: '959447387085',
-  appId: '1:959447387085:web:4d8ea1f2efe4c67b511284',
-};
+const firebaseConfig = FIREBASE_WEB_CONFIG;
 
 const loadingState = document.getElementById('loadingState');
 const homePage = document.getElementById('homePage');
@@ -525,7 +520,12 @@ async function handleSaveChanges() {
 
 const handleLogin = () => {
   const provider = new GoogleAuthProvider();
-  signInWithPopup(auth, provider).catch((error) => console.error('Erro no login com Google:', error));
+  signInWithPopup(auth, provider).catch((error) => {
+    if (error?.code === 'auth/popup-blocked' || error?.code === 'auth/operation-not-supported-in-this-environment') {
+      return signInWithRedirect(auth, provider);
+    }
+    console.error('Erro no login com Google:', error);
+  });
 };
 
 const handleLogout = () => {
@@ -720,6 +720,7 @@ function initialize() {
     const app = initializeApp(firebaseConfig);
     auth = getAuth(app);
     db = getFirestore(app);
+    getRedirectResult(auth).catch((error) => console.error('Erro no retorno do login:', error));
 
     onAuthStateChanged(auth, (user) => {
       loadingState.classList.add('hidden');
