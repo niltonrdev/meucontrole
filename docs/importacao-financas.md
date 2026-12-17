@@ -57,3 +57,7 @@ Uma API (Cloud Function ou rota autenticada) permitiria o Finanças enviar o lan
 - atualização das regras do Firestore para aceitar essa escrita sem o navegador do Nilton.
 
 Nada disso está implementado: o app continua estático e a única escrita de lançamento importado é a do Nilton logado.
+
+## Regras do Firestore precisam estar publicadas
+
+O repositório **não publica** as regras sozinho (o CI só roda os testes no emulador e a Vercel só serve o site estático). Sempre que `firestore.rules` mudar, o Nilton precisa publicar a versão nova: console do Firebase > Firestore Database > Regras > colar o conteúdo de `firestore.rules` > Publicar (ou `firebase deploy --only firestore:rules`). Se as regras publicadas forem mais antigas, a importação grava só os lançamentos que a versão antiga aceita e para com "Missing or insufficient permissions." no primeiro recusado (por exemplo, entradas e transferências, que usam `situacao`, `origemEntrada` e `contaDestinoId`). Reimportar o mesmo arquivo depois é seguro: ids já gravados são ignorados.
