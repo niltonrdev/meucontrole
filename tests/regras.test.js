@@ -6,6 +6,7 @@ import {
   initializeTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import { deleteDoc, doc, getDoc, setDoc } from 'firebase/firestore';
+import { lancamentosParaGravar, previewImportacao } from '../js/importacao.js';
 
 const PROJECT_ID = 'demo-meucontrole';
 const REGRAS = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
@@ -128,6 +129,25 @@ describe('regras Firestore (emulador)', () => {
     const id = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
     const db = env.authenticatedContext('uid-nilton').firestore();
     await assertSucceeds(setDoc(doc(db, `users/uid-nilton/lancamentos/${id}`), lancamentoOk(id)));
+  });
+
+  it('as regras aceitam tudo o que o importador do Finanças grava (todos os tipos)', async () => {
+    const csv = [
+      'fin-00000001;2026-01-01;10,00;saida;outros;credito_mercado_pago;mercado-pago;gasto simples;nao;',
+      'fin-00000002;2026-01-02;20,00;saida;mercado;debito_pix_bb;bb;gasto com itens;nao;item-a:10,00|item-b:10,00',
+      'fin-00000003;2026-01-03;50,00;transferencia;outros;;mercado-pago>nubank-pj;transferencia;nao;;;;nubank-pj',
+      'fin-00000004;2026-01-04;100,00;entrada;outros;;nubank-pj;entrada teste;nao;;recebida;servico;',
+      'fin-00000005;2026-01-05;10,00;ajuste;outros;;bb;ajuste;nao;',
+      'fin-00000006;2026-01-06;100,00;saida;lazer;debito_pix_bb;bb;com reembolso;50,00;',
+    ].join('\n');
+    const preview = previewImportacao(csv, []);
+    if (preview.qtdErro) throw new Error('CSV de teste inválido para o importador');
+    const db = env.authenticatedContext('uid-nilton').firestore();
+    const lista = lancamentosParaGravar(preview);
+    if (lista.length !== 7) throw new Error(`esperado 7 lançamentos (6 + 1 reembolso previsto), veio ${lista.length}`);
+    for (const lancamento of lista) {
+      await assertSucceeds(setDoc(doc(db, `users/uid-nilton/lancamentos/${lancamento.id}`), lancamento));
+    }
   });
 
   it('rejeita lançamento com tipo inválido', async () => {

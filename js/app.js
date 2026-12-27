@@ -1270,9 +1270,11 @@ function initialize() {
       const confirmar = document.getElementById('importarConfirmarBtn');
       confirmar.disabled = true;
       document.getElementById('importarStatus').textContent = 'Gravando…';
+      let gravados = 0;
       try {
         for (const lancamento of novos) {
           await persistirLancamento(lancamento);
+          gravados += 1;
         }
         renderizarCiclo();
         renderizarEntradas();
@@ -1282,7 +1284,17 @@ function initialize() {
           `${novos.length} lançamento(s) gravado(s). Indicadores recalculados. Reenvio com o mesmo id será ignorado.`;
       } catch (erro) {
         console.error(erro);
-        mostrarErroImportar(erro.message || 'Não foi possível gravar a importação.');
+        const semPermissao = erro?.code === 'permission-denied' || /insufficient permissions/i.test(erro?.message || '');
+        const dica = semPermissao
+          ? ' O Firestore recusou este lançamento: as regras publicadas no Firebase provavelmente estão desatualizadas em relação ao firestore.rules do repositório. Publique as regras e importe de novo; o que já foi gravado será ignorado.'
+          : '';
+        mostrarErroImportar(
+          `Gravados ${gravados} de ${novos.length}. ${erro.message || 'Não foi possível gravar a importação.'}${dica}`,
+        );
+        // Atualiza a prévia com os ids já gravados, para um novo clique não reenviar o que já está salvo.
+        renderizarPreviewImportacao(
+          previewImportacao(document.getElementById('importarTexto').value, lancamentos.map((l) => l.id)),
+        );
         confirmar.disabled = false;
       }
     });
