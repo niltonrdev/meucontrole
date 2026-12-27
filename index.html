@@ -7,40 +7,88 @@
     
     <!-- PWA Manifest e Theme Color -->
     <link rel="manifest" href="manifest.json">
-    <meta name="theme-color" content="#4f46e5"/>
+    <meta name="theme-color" content="#0B0E14"/>
 
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        body { font-family: 'Inter', sans-serif; }
+        :root {
+            --bg: #0B0E14;
+            --surface: #121721;
+            --surface-raised: #19202D;
+            --row-hover: #1E2736;
+            --border: #242E3F;
+            --border-strong: #324056;
+            --text: #F4F7FB;
+            --text-2: #A4B1C4;
+            --text-3: #7E8DA3;
+            --accent: #5B74FF;
+            --accent-hover: #4A63F0;
+            --accent-tint: rgba(91, 116, 255, 0.14);
+            --accent-text: #B8C5FF;
+            --ok: #34D399;
+            --warn: #FBBF24;
+            --bad: #F87171;
+        }
+        body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); }
+        .nums { font-variant-numeric: tabular-nums; }
         .table-cell { padding: 8px 16px; vertical-align: middle; }
         .valor-input, .descricao-input { background-color: transparent; border: 1px solid transparent; transition: background-color 0.2s, border-color 0.2s; width: 100%; height: 40px; }
-        .valor-input:focus, .descricao-input:focus { background-color: #f9fafb; border-color: #d1d5db; }
-        .loader { border: 4px solid #f3f3f3; border-top: 4px solid #3498db; border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; margin: 20px auto; }
+        .valor-input:focus, .descricao-input:focus { background-color: var(--surface-raised); border-color: var(--border-strong); outline: 2px solid var(--accent); outline-offset: 1px; }
+        .loader { border: 4px solid var(--border); border-top: 4px solid var(--accent); border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; margin: 20px auto; }
         @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-        
-        /* Cores de Status */
-        .status-pago { background-color: #D1FAE5; }
-        .status-pendente { background-color: #FEF3C7; }
-        .tab-ativa { background-color: #4f46e5; color: #fff; }
-        .tab-inativa { background-color: #e5e7eb; color: #374151; }
-
-        /* Dark mode styles */
-        @media (prefers-color-scheme: dark) {
-            body { background-color: #111827; color: #d1d5db; }
-            .card { background-color: #1f2937; border-color: #374151; }
-            .table-header { background-color: #374151; }
-            input, select { background-color: #374151; border-color: #4b5563; color: #d1d5db; }
-            .total-card { background-color: #374151; }
-            .nav-btn { background-color: #374151; border-color: #4b5563; }
-            .nav-btn:hover { background-color: #4b5563; }
-            .valor-input:focus, .descricao-input:focus { background-color: #374151; border-color: #4b5563; }
-            .status-pago { background-color: #064E3B; }
-            .status-pendente { background-color: #78350F; }
+        .status-pago { background-color: rgba(52, 211, 153, 0.16); }
+        .status-pendente { background-color: rgba(251, 191, 36, 0.16); }
+        .tab-ativa {
+            background-color: var(--accent-tint);
+            color: var(--accent-text);
+            border: 1px solid var(--border-strong);
+            box-shadow: none;
         }
+        .tab-inativa {
+            background-color: transparent;
+            color: var(--text-2);
+            border: 1px solid var(--border);
+            box-shadow: none;
+        }
+        .tab-inativa:hover { background-color: var(--row-hover); color: var(--text); }
+        .tab-ativa:focus-visible, .tab-inativa:focus-visible, button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
+        }
+        .nav-btn { background-color: var(--surface); border: 1px solid var(--border); color: var(--text); box-shadow: none; }
+        .nav-btn:hover { background-color: var(--row-hover); border-color: var(--border-strong); }
+        .nav-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+        .card, .total-card { background-color: var(--surface); border-color: var(--border); }
+        input, select, textarea { background-color: var(--surface-raised); border-color: var(--border); color: var(--text); }
+        .surface { background: var(--surface); border: 1px solid var(--border); }
+        .kpi-valor { font-variant-numeric: tabular-nums; }
+        .cat-hit { min-height: 48px; }
+        .grade-wrap { overflow-x: auto; }
+        .semana-grade th, .semana-grade td { font-variant-numeric: tabular-nums; }
+        .semana-grade tbody tr:hover { background: var(--row-hover); }
+        .dia-chip { min-height: 48px; min-width: 4.5rem; border: 1px solid var(--border); background: var(--surface-raised); }
+        .dia-chip[aria-selected="true"] { border-color: var(--accent); background: var(--accent-tint); color: var(--accent-text); }
+        .drawer-backdrop { background: rgba(11, 14, 20, 0.72); flex-direction: column; justify-content: flex-end; }
+        .drawer-panel { background: var(--surface); border-color: var(--border-strong); }
+        @media (min-width: 768px) {
+            .drawer-panel { width: min(28rem, 92vw); }
+            .mobile-only { display: none !important; }
+        }
+        @media (max-width: 767px) {
+            .desktop-only { display: none !important; }
+            .drawer-panel {
+                width: 100%;
+                max-height: 88vh;
+                border-radius: 1rem 1rem 0 0;
+                align-self: flex-end;
+            }
+        }
+        button:active:not(:disabled) { transform: translateY(0.5px); }
+        button:disabled { opacity: 0.45; cursor: not-allowed; }
     </style>
 </head>
-<body class="bg-gray-50 dark:bg-gray-900 text-gray-800 dark:text-gray-200">
+<body class="text-[var(--text)]">
 
     <!-- Tela de Carregamento -->
     <div id="loadingState" class="flex flex-col items-center justify-center h-screen">
@@ -66,14 +114,14 @@
 
     <!-- Conteúdo Principal da Aplicação -->
     <div id="appContent" class="max-w-5xl mx-auto hidden p-4 sm:p-6 lg:p-8">
-        <div class="flex flex-wrap items-center justify-center gap-2 mb-6">
+        <div class="flex flex-wrap items-center justify-center gap-2 mb-6" role="tablist" aria-label="Seções do app">
             <button type="button" id="tabCiclo" class="tab-ativa px-4 py-2 rounded-md text-sm font-semibold">Ciclo do salário</button>
             <button type="button" id="tabResumo" class="tab-inativa px-4 py-2 rounded-md text-sm font-semibold">Resumo semanal</button>
             <button type="button" id="tabLancamentos" class="tab-inativa px-4 py-2 rounded-md text-sm font-semibold">Lançamentos</button>
             <button type="button" id="tabFixos" class="tab-inativa px-4 py-2 rounded-md text-sm font-semibold">Gastos fixos</button>
             <button type="button" id="tabImportar" class="tab-inativa px-4 py-2 rounded-md text-sm font-semibold">Importar do Finanças</button>
             <button type="button" id="tabConfig" class="tab-inativa px-4 py-2 rounded-md text-sm font-semibold">Configurações</button>
-            <button type="button" id="voltarInicioBtn" class="px-4 py-2 rounded-md text-sm text-gray-600 dark:text-gray-300 underline">Início</button>
+            <button type="button" id="voltarInicioBtn" class="px-4 py-2 rounded-md text-sm text-[var(--text-2)] underline">Início</button>
         </div>
 
         <div id="painelCiclo">
@@ -164,41 +212,67 @@
         <div id="painelResumo" class="hidden">
             <div class="text-center mb-6">
                 <h1 class="text-3xl sm:text-4xl font-bold">Resumo semanal</h1>
-                <p id="resumoPeriodo" class="mt-2 text-sm text-gray-600 dark:text-gray-400"></p>
-                <p class="mt-1 text-xs text-gray-500">Semana fechada: segunda a domingo. Os números são os do fechamento de domingo. O app não envia mensagem: copie o texto para a rotina de domingo.</p>
+                <p class="mt-1 text-xs text-[var(--text-3)]">Janela fixa sexta a quinta-feira (America/São Paulo). Sem toggle Seg–Dom.</p>
+                <p id="resumoPeriodo" class="mt-2 text-sm text-[var(--text-2)] nums"></p>
             </div>
-            <div class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700 mb-6">
-                <p id="resumoChatStatus" class="text-sm mb-3"></p>
+            <div class="flex items-center justify-center gap-3 mb-6">
+                <button type="button" id="resumoSemanaAnteriorBtn" class="nav-btn p-2 rounded-md" aria-label="Semana anterior">‹</button>
+                <p id="resumoSeletorSemana" class="text-sm sm:text-base font-semibold nums min-w-[14rem] text-center"></p>
+                <button type="button" id="resumoSemanaProximaBtn" class="nav-btn p-2 rounded-md" aria-label="Próxima semana">›</button>
+            </div>
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+                <div class="surface rounded-xl p-4">
+                    <h3 class="text-sm text-[var(--text-3)]">Total da semana</h3>
+                    <p id="resumoKpiTotal" class="mt-1 text-xl font-semibold kpi-valor"></p>
+                </div>
+                <div id="resumoMetaCard" class="surface rounded-xl p-4">
+                    <h3 class="text-sm text-[var(--text-3)]">Meta da semana</h3>
+                    <p id="resumoKpiMeta" class="mt-1 text-xl font-semibold kpi-valor"></p>
+                    <p id="resumoDiferenca" class="mt-1 text-xs font-medium"></p>
+                </div>
+                <div class="surface rounded-xl p-4">
+                    <h3 class="text-sm text-[var(--text-3)]">Qtd. de lançamentos</h3>
+                    <p id="resumoKpiQtd" class="mt-1 text-xl font-semibold kpi-valor"></p>
+                </div>
+                <div class="surface rounded-xl p-4">
+                    <h3 class="text-sm text-[var(--text-3)]">Média por dia</h3>
+                    <p id="resumoKpiMedia" class="mt-1 text-xl font-semibold kpi-valor"></p>
+                </div>
+            </div>
+            <div class="surface rounded-xl p-4 sm:p-5 mb-6">
+                <h2 class="text-lg font-semibold mb-3">Grade da semana (categorias nativas)</h2>
+                <p id="resumoGradeVazia" class="text-sm text-[var(--text-3)] hidden">Nenhum gasto variável nesta semana. Transferências internas não entram nos totais.</p>
+                <div id="resumoGradeDesktop" class="desktop-only grade-wrap"></div>
+                <div id="resumoGradeMobile" class="mobile-only">
+                    <div id="resumoCatsMobile" class="space-y-2 mb-4"></div>
+                    <div id="resumoDiasMobile" class="flex gap-2 overflow-x-auto pb-2" role="listbox" aria-label="Dias da semana"></div>
+                    <p id="resumoDiaMobileTotal" class="text-sm nums mt-2 text-[var(--text-2)]"></p>
+                </div>
+            </div>
+            <div class="surface rounded-xl p-4 sm:p-5 mb-6">
+                <h2 class="text-lg font-semibold mb-3">Diário dia a dia</h2>
+                <div id="resumoDiario" class="space-y-4"></div>
+                <p id="resumoDiarioVazio" class="text-sm text-[var(--text-3)] hidden">Nenhum lançamento nesta semana.</p>
+            </div>
+            <div class="surface rounded-xl p-4 sm:p-5 mb-6">
+                <h2 class="text-lg font-semibold mb-2">Consolidado do ciclo / mês</h2>
+                <div id="resumoConsolidado" class="text-sm space-y-3 nums"></div>
+            </div>
+            <div class="surface rounded-xl p-5 mb-6">
+                <p id="resumoChatStatus" class="text-sm mb-3 text-[var(--text-2)]"></p>
+                <p class="text-xs text-[var(--text-3)] mb-3">Fechamento de domingo (segunda a domingo) só para o texto do chat. A grade acima é Sex–Qui.</p>
                 <div class="flex flex-wrap gap-2">
-                    <button type="button" id="resumoCopiarBtn" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-md">Copiar resumo para o chat</button>
+                    <button type="button" id="resumoCopiarBtn" class="bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-bold py-2 px-4 rounded-md">Copiar resumo para o chat</button>
                     <button type="button" id="resumoCopiarDeNovoBtn" class="hidden tab-inativa px-4 py-2 rounded-md text-sm font-semibold">Copiar de novo</button>
                 </div>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
-                <div class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700">
-                    <h3 class="text-sm text-gray-500">Saldo no domingo</h3>
-                    <p id="resumoSaldo" class="mt-1 text-2xl font-semibold"></p>
-                </div>
-                <div class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700">
-                    <h3 class="text-sm text-gray-500">Dias até o pagamento</h3>
-                    <p id="resumoDias" class="mt-1 text-2xl font-semibold"></p>
-                    <p id="resumoProximoPagamento" class="mt-2 text-xs text-gray-500"></p>
-                </div>
-                <div class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700">
-                    <h3 class="text-sm text-gray-500">Disponível por dia</h3>
-                    <p id="resumoDisponivel" class="mt-1 text-2xl font-semibold"></p>
-                </div>
-                <div id="resumoMetaCard" class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700">
-                    <h3 class="text-sm text-gray-500">Gasto da semana × meta</h3>
-                    <p id="resumoGasto" class="mt-1 text-2xl font-semibold"></p>
-                    <p id="resumoMeta" class="mt-2 text-sm"></p>
-                    <p id="resumoDiferenca" class="mt-2 text-sm font-semibold"></p>
-                </div>
-            </div>
-            <div class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700 mb-6">
-                <h2 class="text-lg font-semibold mb-2">Três maiores categorias</h2>
-                <ul id="resumoCategorias" class="text-sm space-y-1"></ul>
-                <p id="resumoCategoriasVazia" class="text-sm text-gray-500 hidden">Nenhum gasto variável nesta semana.</p>
+                <p id="resumoSaldo" class="hidden"></p>
+                <p id="resumoDias" class="hidden"></p>
+                <p id="resumoProximoPagamento" class="hidden"></p>
+                <p id="resumoDisponivel" class="hidden"></p>
+                <p id="resumoGasto" class="hidden"></p>
+                <p id="resumoMeta" class="hidden"></p>
+                <ul id="resumoCategorias" class="hidden"></ul>
+                <p id="resumoCategoriasVazia" class="hidden"></p>
             </div>
             <div class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700 mb-6">
                 <h2 class="text-lg font-semibold mb-2">Conferência de domingo</h2>
@@ -469,6 +543,7 @@
         <!-- Cabeçalho -->
         <div class="text-center mb-6">
             <h1 class="text-3xl sm:text-4xl font-bold">Controle de Gastos Mensais</h1>
+            <p id="fixosProjecaoAviso" class="hidden mt-2 text-sm text-[var(--warn)]">Projeção automática de fixos recorrentes e parcelas em andamento. Nada duplica o que já foi gravado neste mês.</p>
         </div>
         <!-- Controles -->
         <div class="flex items-center justify-center gap-4 mb-4">
@@ -495,6 +570,25 @@
         <!-- Card Principal -->
         <div class="bg-white dark:bg-gray-800 rounded-xl shadow-lg overflow-hidden card border dark:border-gray-700"><div class="p-6"><div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6 pb-6 border-b border-gray-200 dark:border-gray-700"><div class="md:col-span-2"><label for="descricao" class="block text-sm font-medium">Descrição</label><input type="text" id="descricao" placeholder="Ex: Conta de Energia" class="mt-1 block w-full rounded-md h-10 px-3"></div><div><label for="valor" class="block text-sm font-medium">Valor (R$)</label><input type="number" id="valor" placeholder="150,00" class="mt-1 block w-full rounded-md h-10 px-3"></div><div class="flex items-end"><button id="addGasto" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-md h-10">Adicionar</button></div></div><div class="overflow-x-auto"><table class="min-w-full"><thead class="bg-gray-50 dark:bg-gray-700"><tr><th class="table-cell text-left text-xs uppercase">Descrição</th><th class="table-cell text-left text-xs uppercase">Valor (R$)</th><th class="table-cell text-center text-xs uppercase">Dividido</th><th class="table-cell text-left text-xs uppercase">Status</th><th class="table-cell text-center text-xs uppercase">Ações</th></tr></thead><tbody id="tabelaGastos" class="divide-y divide-gray-200 dark:divide-gray-600"></tbody></table></div><p id="tabelaVazia" class="text-center text-gray-500 dark:text-gray-400 py-8">Nenhum gasto adicionado neste mês.</p></div></div>
         <div class="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"><div class="bg-yellow-100 dark:bg-yellow-900/50 p-5 rounded-lg shadow total-card"><h3 class="text-sm font-medium text-yellow-800 dark:text-yellow-300">Total Pendente <span class="font-normal text-xs">(sua parte)</span></h3><p id="totalPendente" class="mt-1 text-2xl font-semibold text-yellow-900 dark:text-yellow-200">R$ 0,00</p><p id="totalPendenteFatura" class="mt-1 text-xs text-yellow-700 dark:text-yellow-400">Faturas: R$ 0,00</p></div><div class="bg-green-100 dark:bg-green-900/50 p-5 rounded-lg shadow total-card"><h3 class="text-sm font-medium text-green-800 dark:text-green-300">Total Pago <span class="font-normal text-xs">(sua parte)</span></h3><p id="totalPago" class="mt-1 text-2xl font-semibold text-green-900 dark:text-green-200">R$ 0,00</p><p id="totalPagoFatura" class="mt-1 text-xs text-green-700 dark:text-green-400">Faturas: R$ 0,00</p></div><div class="bg-gray-100 dark:bg-gray-700 p-5 rounded-lg shadow total-card"><h3 class="text-sm font-medium text-gray-800 dark:text-gray-300">Total Geral <span class="font-normal text-xs">(sua parte)</span></h3><p id="totalGeral" class="mt-1 text-2xl font-semibold text-gray-900 dark:text-gray-100">R$ 0,00</p><p id="totalGeralFatura" class="mt-1 text-xs text-gray-600 dark:text-gray-400">Faturas: R$ 0,00</p></div><div class="bg-purple-100 dark:bg-purple-900/50 p-5 rounded-lg shadow total-card"><h3 class="text-sm font-medium text-purple-800 dark:text-purple-300">Parte da esposa</h3><p id="totalEsposa" class="mt-1 text-2xl font-semibold text-purple-900 dark:text-purple-200">R$ 0,00</p><p id="totalEsposaDividido" class="mt-1 text-xs text-purple-700 dark:text-purple-400">Contas divididas: R$ 0,00</p></div></div>
+        </div>
+    </div>
+
+    <div id="drillBackdrop" class="hidden fixed inset-0 z-40 drawer-backdrop flex md:justify-end" role="presentation">
+        <div id="drillPanel" class="drawer-panel border-l p-5 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="drillTitulo" tabindex="-1">
+            <div class="flex items-start justify-between gap-3 mb-4">
+                <h2 id="drillTitulo" class="text-lg font-semibold"></h2>
+                <button type="button" id="drillFecharBtn" class="nav-btn px-3 py-2 rounded-md text-sm" aria-label="Fechar">Fechar</button>
+            </div>
+            <div class="flex flex-wrap gap-2 mb-4" role="tablist" aria-label="Recorte do drill-down">
+                <button type="button" data-recorte="semana" class="drill-recorte tab-ativa px-3 py-2 rounded-md text-sm font-semibold">Esta semana</button>
+                <button type="button" data-recorte="ciclo" class="drill-recorte tab-inativa px-3 py-2 rounded-md text-sm font-semibold">Ciclo do salário</button>
+                <button type="button" data-recorte="mes" class="drill-recorte tab-inativa px-3 py-2 rounded-md text-sm font-semibold">Mês</button>
+            </div>
+            <p id="drillKpis" class="text-sm nums mb-3 text-[var(--text-2)]"></p>
+            <div id="drillChips" class="flex flex-wrap gap-2 mb-4"></div>
+            <ul id="drillLista" class="text-sm space-y-2 nums"></ul>
+            <p id="drillVazio" class="hidden text-sm text-[var(--text-3)]">Nenhum lançamento neste recorte.</p>
+            <p id="drillErro" class="hidden text-sm text-[var(--bad)]" role="alert"></p>
         </div>
     </div>
 
