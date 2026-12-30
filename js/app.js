@@ -17,7 +17,13 @@ import {
   deleteDoc,
 } from 'https://www.gstatic.com/firebasejs/9.17.1/firebase-firestore.js';
 import { formatarMesAno, partesDataSaoPaulo, chaveMes, somarMeses, dataIsoSaoPaulo } from './fuso.js';
-import { cicloDoSalario, diaDaSemanaIso, semanaFechada } from './ciclo.js';
+import {
+  cicloDoSalario,
+  diaDaSemanaIso,
+  semanaFechada,
+  semanaSextaAQuinta,
+  semanasSextaAQuintaDoCiclo,
+} from './ciclo.js';
 import { confirmarConferencia } from './conferencia.js';
 import { indicadoresDoCiclo, totaisDoMesCalendario, VISAO_PRINCIPAL_PADRAO } from './indicadores.js';
 import {
@@ -65,6 +71,16 @@ import {
   valorGastoNiltonCentavos,
 } from './reembolso.js';
 import { FIREBASE_WEB_CONFIG } from './firebase-publico.js';
+import {
+  diarioDaSemana,
+  drilldown,
+  formatarDataDiaMes,
+  gradeSemanal,
+  kpisSemanaDetalhada,
+  nomeCategoriaNativa,
+  resumoConsolidado,
+} from './visao-semanal.js';
+import { gastosDoMesComProjecao } from './projecao.js';
 
 const firebaseConfig = FIREBASE_WEB_CONFIG;
 
@@ -132,6 +148,11 @@ let visaoItensTipo = 'semana';
 let itemAbertoChave = null;
 let resumoExibido = null;
 let renderizarEntradas = () => {};
+let indiceSemanaDetalhe = null;
+let diaMobileIso = null;
+let drillFiltro = { categoriaId: null, itemChave: null, recorte: 'semana', titulo: '' };
+let fixosProjetadosEmTela = false;
+let fixosRenderCache = [];
 
 const formatarDataBr = (iso) => {
   const [y, m, d] = String(iso).split('-');
@@ -256,35 +277,281 @@ function atualizarBarraChatResumo(resumo, hojeIso = dataIsoSaoPaulo()) {
 function preencherCardResumo(resumo) {
   resumoExibido = resumo;
   atualizarBarraChatResumo(resumo);
-  document.getElementById('resumoPeriodo').textContent =
-    `${formatarDataBr(resumo.semana.inicio)} a ${formatarDataBr(resumo.semana.fim)}`;
-  document.getElementById('resumoSaldo').textContent = formatarReaisDeCentavos(resumo.saldoCentavos);
-  document.getElementById('resumoDias').textContent = String(resumo.diasAtePagamento);
-  document.getElementById('resumoProximoPagamento').textContent =
-    `Próximo pagamento: ${formatarDataBr(resumo.ciclo.proximoPagamento)}`;
-  document.getElementById('resumoDisponivel').textContent = formatarReaisDeCentavos(resumo.disponivelPorDiaCentavos);
-  document.getElementById('resumoGasto').textContent = formatarReaisDeCentavos(resumo.gastoSemanaCentavos);
-  document.getElementById('resumoMeta').textContent =
-    `Meta: ${formatarReaisDeCentavos(resumo.metaSemanaCentavos)} (disponível por dia × 7)`;
-  const diffEl = document.getElementById('resumoDiferenca');
-  const card = document.getElementById('resumoMetaCard');
-  if (resumo.acimaDaMeta) {
-    diffEl.textContent = `O gasto ficou ${formatarReaisDeCentavos(resumo.diferencaMetaCentavos)} acima da meta.`;
-    card.classList.add('ring-2', 'ring-red-500');
-  } else {
-    const folga = -resumo.diferencaMetaCentavos;
-    diffEl.textContent = `O gasto ficou ${formatarReaisDeCentavos(folga)} dentro da meta.`;
-    card.classList.remove('ring-2', 'ring-red-500');
+  const saldo = document.getElementById('resumoSaldo');
+  const dias = document.getElementById('resumoDias');
+  const prox = document.getElementById('resumoProximoPagamento');
+  const disp = document.getElementById('resumoDisponivel');
+  const gasto = document.getElementById('resumoGasto');
+  const meta = document.getElementById('resumoMeta');
+  if (saldo) saldo.textContent = formatarReaisDeCentavos(resumo.saldoCentavos);
+  if (dias) dias.textContent = String(resumo.diasAtePagamento);
+  if (prox) prox.textContent = `Próximo pagamento: ${formatarDataBr(resumo.ciclo.proximoPagamento)}`;
+  if (disp) disp.textContent = formatarReaisDeCentavos(resumo.disponivelPorDiaCentavos);
+  if (gasto) gasto.textContent = formatarReaisDeCentavos(resumo.gastoSemanaCentavos);
+  if (meta) {
+    meta.textContent = `Meta: ${formatarReaisDeCentavos(resumo.metaSemanaCentavos)} (disponível por dia × 7)`;
   }
   const ul = document.getElementById('resumoCategorias');
   const vazia = document.getElementById('resumoCategoriasVazia');
-  ul.innerHTML = '';
-  vazia.classList.toggle('hidden', resumo.categorias.length > 0);
-  resumo.categorias.forEach((cat, i) => {
-    const li = document.createElement('li');
-    li.textContent = `${i + 1}. ${cat.nome}: ${formatarReaisDeCentavos(cat.centavos)}`;
-    ul.appendChild(li);
+  if (ul && vazia) {
+    ul.innerHTML = '';
+    vazia.classList.toggle('hidden', resumo.categorias.length > 0);
+    resumo.categorias.forEach((cat, i) => {
+      const li = document.createElement('li');
+      li.textContent = `${i + 1}. ${cat.nome}: ${formatarReaisDeCentavos(cat.centavos)}`;
+      ul.appendChild(li);
+    });
+  }
+}
+
+function corMeta(acima) {
+  return acima ? 'var(--bad)' : 'var(--ok)';
+}
+
+function nomeContaOuForma(lanc) {
+  const conta = CONTAS_PADRAO.find((c) => c.id === lanc.contaId)?.nome || lanc.contaId || '';
+  const forma = FORMAS_PAGAMENTO.find((f) => f.id === lanc.formaPagamento)?.nome || lanc.formaPagamento || '';
+  return [conta, forma].filter(Boolean).join(' · ');
+}
+
+function semanasDetalheAtual(hojeIso) {
+  const ciclo = cicloDoSalario(hojeIso);
+  return { ciclo, semanas: semanasSextaAQuintaDoCiclo(ciclo) };
+}
+
+function semanaDetalheSelecionada(hojeIso) {
+  const { ciclo, semanas } = semanasDetalheAtual(hojeIso);
+  if (!semanas.length) {
+    const atual = semanaSextaAQuinta(hojeIso);
+    return { ciclo, semanas: [{ ...atual, numero: 1, indice: 0 }], indice: 0, semana: atual };
+  }
+  if (indiceSemanaDetalhe == null) {
+    const atual = semanaSextaAQuinta(hojeIso);
+    const idx = semanas.findIndex((s) => s.inicio === atual.inicio);
+    indiceSemanaDetalhe = idx >= 0 ? idx : semanas.length - 1;
+  }
+  indiceSemanaDetalhe = Math.min(Math.max(0, indiceSemanaDetalhe), semanas.length - 1);
+  return { ciclo, semanas, indice: indiceSemanaDetalhe, semana: semanas[indiceSemanaDetalhe] };
+}
+
+function abrirDrilldown({ categoriaId = null, itemChave = null, titulo }) {
+  drillFiltro = { categoriaId, itemChave, recorte: 'semana', titulo };
+  renderizarDrilldown();
+  const backdrop = document.getElementById('drillBackdrop');
+  const panel = document.getElementById('drillPanel');
+  if (!backdrop || !panel) return;
+  backdrop.classList.remove('hidden');
+  panel.focus();
+}
+
+function fecharDrilldown() {
+  document.getElementById('drillBackdrop')?.classList.add('hidden');
+}
+
+function renderizarDrilldown() {
+  const tituloEl = document.getElementById('drillTitulo');
+  const kpisEl = document.getElementById('drillKpis');
+  const chipsEl = document.getElementById('drillChips');
+  const listaEl = document.getElementById('drillLista');
+  const vazioEl = document.getElementById('drillVazio');
+  const erroEl = document.getElementById('drillErro');
+  if (!tituloEl || !kpisEl) return;
+  const hojeIso = dataIsoSaoPaulo();
+  const { ciclo, semana } = semanaDetalheSelecionada(hojeIso);
+  tituloEl.textContent = drillFiltro.titulo || 'Detalhe';
+  document.querySelectorAll('.drill-recorte').forEach((btn) => {
+    const ativa = btn.dataset.recorte === drillFiltro.recorte;
+    btn.className = `${ativa ? 'tab-ativa' : 'tab-inativa'} drill-recorte px-3 py-2 rounded-md text-sm font-semibold`;
   });
+  if (erroEl) {
+    erroEl.classList.add('hidden');
+    erroEl.textContent = '';
+  }
+  const view = drilldown({
+    lancamentos,
+    tipoRecorte: drillFiltro.recorte,
+    semana,
+    ciclo,
+    year: visaoCalendario.year,
+    month: visaoCalendario.month,
+    hojeIso,
+    categoriaId: drillFiltro.categoriaId,
+    itemChave: drillFiltro.itemChave,
+    aliases: allData.itemAliases || {},
+  });
+  kpisEl.textContent =
+    `Total ${formatarReaisDeCentavos(view.totalCentavos)} · ${view.quantidade} lançamento(s) · média ${formatarReaisDeCentavos(view.mediaCentavos)} · ${formatarDataDiaMes(view.periodo.inicio)} a ${formatarDataDiaMes(view.periodo.fim)}`;
+  chipsEl.innerHTML = '';
+  view.subitens.forEach((chip) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'px-3 py-2 rounded-md text-sm border cat-hit';
+    btn.style.borderColor = 'var(--border)';
+    btn.style.background = 'var(--surface-raised)';
+    btn.textContent = `${chip.nome} · ${formatarReaisDeCentavos(chip.totalCentavos)}`;
+    btn.addEventListener('click', () => {
+      drillFiltro.itemChave = chip.chave;
+      drillFiltro.titulo = chip.nome;
+      renderizarDrilldown();
+    });
+    chipsEl.appendChild(btn);
+  });
+  listaEl.innerHTML = '';
+  vazioEl.classList.toggle('hidden', view.lancamentos.length > 0);
+  view.lancamentos.forEach((item) => {
+    const li = document.createElement('li');
+    li.className = 'py-2 border-b';
+    li.style.borderColor = 'var(--border)';
+    li.innerHTML = `<button type="button" class="w-full text-left cat-hit drill-item" data-id="${escapeHtmlAttr(item.id)}">
+      <span class="nums">${formatarDataBr(item.data)}</span> · ${escapeHtmlAttr(item.descricao)} · ${escapeHtmlAttr(nomeContaOuForma(item))}
+      <span class="float-right font-semibold nums">${formatarReaisDeCentavos(item.valorCentavos)}</span>
+    </button>`;
+    listaEl.appendChild(li);
+  });
+}
+
+function renderizarGradeSemanal(grade) {
+  const desktop = document.getElementById('resumoGradeDesktop');
+  const vazia = document.getElementById('resumoGradeVazia');
+  const catsMobile = document.getElementById('resumoCatsMobile');
+  const diasMobile = document.getElementById('resumoDiasMobile');
+  const diaTotal = document.getElementById('resumoDiaMobileTotal');
+  if (!desktop || !vazia) return;
+  vazia.classList.toggle('hidden', grade.linhas.length > 0);
+  if (!grade.linhas.length) {
+    desktop.innerHTML = '';
+    if (catsMobile) catsMobile.innerHTML = '';
+    if (diasMobile) diasMobile.innerHTML = '';
+    if (diaTotal) diaTotal.textContent = '';
+    return;
+  }
+  const cabecalho = grade.dias.map((d) => `<th class="px-2 py-2 text-right text-xs text-[var(--text-3)]">${d.rotulo}<br>${formatarDataDiaMes(d.iso)}</th>`).join('');
+  const linhas = grade.linhas
+    .map(
+      (linha) => `<tr>
+        <th class="px-2 py-2 text-left"><button type="button" class="cat-hit w-full text-left font-medium grade-cat" data-cat="${escapeHtmlAttr(linha.id)}">${escapeHtmlAttr(linha.nome)}</button></th>
+        ${linha.porDia.map((v) => `<td class="px-2 py-2 text-right nums">${formatarReaisDeCentavos(v)}</td>`).join('')}
+        <td class="px-2 py-2 text-right font-semibold nums">${formatarReaisDeCentavos(linha.totalCentavos)}</td>
+      </tr>`,
+    )
+    .join('');
+  desktop.innerHTML = `<table class="semana-grade min-w-full text-sm">
+    <thead><tr><th class="px-2 py-2 text-left text-xs text-[var(--text-3)]">Categoria</th>${cabecalho}<th class="px-2 py-2 text-right text-xs text-[var(--text-3)]">Total</th></tr></thead>
+    <tbody>${linhas}</tbody>
+    <tfoot><tr>
+      <th class="px-2 py-2 text-left">Total</th>
+      ${grade.totaisPorDia.map((v) => `<td class="px-2 py-2 text-right nums font-semibold">${formatarReaisDeCentavos(v)}</td>`).join('')}
+      <td class="px-2 py-2 text-right nums font-semibold">${formatarReaisDeCentavos(grade.totalSemanaCentavos)}</td>
+    </tr></tfoot>
+  </table>`;
+  if (catsMobile) {
+    catsMobile.innerHTML = grade.linhas
+      .map(
+        (linha) => `<button type="button" class="cat-hit w-full text-left px-3 py-3 rounded-md flex justify-between gap-2 grade-cat" data-cat="${escapeHtmlAttr(linha.id)}" style="background:var(--surface-raised);border:1px solid var(--border)">
+          <span>${escapeHtmlAttr(linha.nome)}</span>
+          <span class="nums font-semibold">${formatarReaisDeCentavos(linha.totalCentavos)}</span>
+        </button>`,
+      )
+      .join('');
+  }
+  if (!diaMobileIso || !grade.dias.some((d) => d.iso === diaMobileIso)) {
+    diaMobileIso = grade.dias[0]?.iso || null;
+  }
+  if (diasMobile) {
+    diasMobile.innerHTML = grade.dias
+      .map((d, i) => {
+        const sel = d.iso === diaMobileIso;
+        return `<button type="button" class="dia-chip rounded-md px-3 py-2 text-sm" role="option" aria-selected="${sel}" data-dia="${d.iso}">
+          <span class="block">${d.rotulo}</span>
+          <span class="block nums text-xs">${formatarReaisDeCentavos(grade.totaisPorDia[i])}</span>
+        </button>`;
+      })
+      .join('');
+  }
+  if (diaTotal && diaMobileIso) {
+    const i = grade.dias.findIndex((d) => d.iso === diaMobileIso);
+    const dia = grade.dias[i];
+    diaTotal.textContent = dia
+      ? `${dia.rotulo} ${formatarDataDiaMes(dia.iso)} · ${formatarReaisDeCentavos(grade.totaisPorDia[i] || 0)}`
+      : '';
+  }
+}
+
+function renderizarDiario(diario) {
+  const box = document.getElementById('resumoDiario');
+  const vazio = document.getElementById('resumoDiarioVazio');
+  if (!box || !vazio) return;
+  const tem = diario.some((d) => d.lancamentos.length > 0);
+  vazio.classList.toggle('hidden', tem);
+  box.innerHTML = diario
+    .map((dia) => {
+      const lista = dia.lancamentos.length
+        ? dia.lancamentos
+            .map((l) => {
+              const chips = (l.itens || [])
+                .map(
+                  (item) =>
+                    `<button type="button" class="chip-item text-xs px-2 py-1 rounded-md mt-1 mr-1" data-item="${escapeHtmlAttr(chaveCanonico(item.nome, allData.itemAliases || {}))}" data-nome="${escapeHtmlAttr(item.nome)}" style="background:var(--accent-tint);color:var(--accent-text)">${escapeHtmlAttr(item.nome)}</button>`,
+                )
+                .join('');
+              return `<li>
+                <button type="button" class="diario-item cat-hit w-full text-left py-2" data-id="${escapeHtmlAttr(l.id)}" data-cat="${escapeHtmlAttr(l.categoriaId)}" data-desc="${escapeHtmlAttr(l.descricao)}">
+                  <span class="font-medium">${escapeHtmlAttr(l.descricao || 'Sem descrição')}</span>
+                  <span class="block text-xs text-[var(--text-3)]">${escapeHtmlAttr(l.categoriaNome)} · ${escapeHtmlAttr(nomeContaOuForma(l))}</span>
+                  <span class="nums font-semibold">${formatarReaisDeCentavos(l.valorCentavos)}</span>
+                </button>
+                ${chips}
+              </li>`;
+            })
+            .join('')
+        : `<li class="text-sm text-[var(--text-3)] py-2">Nenhum lançamento neste dia.</li>`;
+      return `<section>
+        <h3 class="font-semibold nums">${dia.rotulo} ${formatarDataDiaMes(dia.iso)} · ${formatarReaisDeCentavos(dia.totalCentavos)}</h3>
+        <ul class="mt-1">${lista}</ul>
+      </section>`;
+    })
+    .join('');
+}
+
+function renderizarConsolidado(ciclo, hojeIso) {
+  const el = document.getElementById('resumoConsolidado');
+  if (!el) return;
+  const { year, month } = partesDeIsoSafe(hojeIso);
+  const dados = resumoConsolidado({
+    lancamentos,
+    gastosPorMes: allData,
+    ciclo,
+    year,
+    month,
+  });
+  const semanasHtml = dados.variaveisPorSemana
+    .map((s) => {
+      const cats = s.categorias.length
+        ? s.categorias.map((c) => `${c.nome} ${formatarReaisDeCentavos(c.centavos)}`).join(' · ')
+        : 'sem variáveis';
+      return `<li>Semana ${s.numero} · ${formatarDataDiaMes(s.inicio)} a ${formatarDataDiaMes(s.fim)} · <span class="font-semibold">${formatarReaisDeCentavos(s.totalCentavos)}</span><span class="block text-xs text-[var(--text-3)]">${cats}</span></li>`;
+    })
+    .join('');
+  const parcelasHtml = dados.parcelasFaturas.length
+    ? dados.parcelasFaturas
+        .map((p) => {
+          const extra = [p.parcela, p.cartao, p.titular].filter(Boolean).join(' · ');
+          return `<li>${escapeHtmlAttr(p.descricao)}${extra ? ` · ${escapeHtmlAttr(extra)}` : ''} · <span class="font-semibold">${formatarReaisDeCentavos(p.centavos)}</span></li>`;
+        })
+        .join('')
+    : '<li class="text-[var(--text-3)]">Nenhuma parcela ou fatura neste mês.</li>';
+  el.innerHTML = `
+    <p>Entradas: <span class="font-semibold">${formatarReaisDeCentavos(dados.entradasCentavos)}</span></p>
+    <p>Fixas: <span class="font-semibold">${formatarReaisDeCentavos(dados.fixasCentavos)}</span></p>
+    <p>Variáveis somadas por semana (Sex–Qui): <span class="font-semibold">${formatarReaisDeCentavos(dados.variaveisCentavos)}</span></p>
+    <ul class="pl-1 space-y-1">${semanasHtml}</ul>
+    <p class="pt-2">Parcelas / faturas do mês: <span class="font-semibold">${formatarReaisDeCentavos(dados.parcelasFaturasCentavos)}</span></p>
+    <ul class="pl-1 space-y-1">${parcelasHtml}</ul>`;
+}
+
+function partesDeIsoSafe(iso) {
+  const [year, month] = String(iso).split('-').map(Number);
+  return { year, month };
 }
 
 function renderizarResumoSemanal() {
@@ -293,20 +560,54 @@ function renderizarResumoSemanal() {
   const hojeIso = dataIsoSaoPaulo();
   const pacote = resumoSemanalDoApp({ lancamentos, gastosPorMes: allData, hojeIso });
   preencherCardResumo(pacote.atual);
+  const { ciclo, semanas, indice, semana } = semanaDetalheSelecionada(hojeIso);
+  const seletor = document.getElementById('resumoSeletorSemana');
+  if (seletor) {
+    seletor.textContent = `Semana ${semana.numero || indice + 1} · ${formatarDataDiaMes(semana.inicio)} a ${formatarDataDiaMes(semana.fim)}`;
+  }
+  const prev = document.getElementById('resumoSemanaAnteriorBtn');
+  const next = document.getElementById('resumoSemanaProximaBtn');
+  if (prev) prev.disabled = indice <= 0;
+  if (next) next.disabled = indice >= semanas.length - 1;
+  periodoEl.textContent = `Ciclo ${formatarDataBr(ciclo.inicio)} a ${formatarDataBr(ciclo.fim)} · Sex–Qui`;
+  const kpis = kpisSemanaDetalhada({ lancamentos, gastosPorMes: allData, semana });
+  document.getElementById('resumoKpiTotal').textContent = formatarReaisDeCentavos(kpis.totalCentavos);
+  document.getElementById('resumoKpiMeta').textContent = formatarReaisDeCentavos(kpis.metaCentavos);
+  document.getElementById('resumoKpiQtd').textContent = String(kpis.qtdLancamentos);
+  document.getElementById('resumoKpiMedia').textContent = formatarReaisDeCentavos(kpis.mediaPorDiaCentavos);
+  const diffEl = document.getElementById('resumoDiferenca');
+  const card = document.getElementById('resumoMetaCard');
+  if (kpis.acimaDaMeta) {
+    diffEl.textContent = `${formatarReaisDeCentavos(kpis.diferencaMetaCentavos)} acima da meta`;
+    diffEl.style.color = corMeta(true);
+  } else {
+    diffEl.textContent = `${formatarReaisDeCentavos(-kpis.diferencaMetaCentavos)} dentro da meta`;
+    diffEl.style.color = corMeta(false);
+  }
+  card.style.boxShadow = 'none';
+  const grade = gradeSemanal({ lancamentos, semana });
+  renderizarGradeSemanal(grade);
+  renderizarDiario(diarioDaSemana({ lancamentos, semana }));
+  renderizarConsolidado(ciclo, hojeIso);
   const hist = document.getElementById('resumoHistorico');
   const histVazio = document.getElementById('resumoHistoricoVazio');
-  hist.innerHTML = '';
-  histVazio.classList.toggle('hidden', pacote.historico.length > 0);
-  pacote.historico.forEach((item) => {
-    const li = document.createElement('li');
-    li.className = 'resumo-historico-item py-3 cursor-pointer';
-    li.dataset.domingo = item.semana.fim;
-    const cats = item.categorias.map((c) => c.nome).join(', ') || 'sem categorias';
-    li.innerHTML = `<span class="font-semibold">${formatarDataBr(item.semana.inicio)} a ${formatarDataBr(item.semana.fim)}</span>
-      <span class="block text-sm text-gray-500">Gasto ${formatarReaisDeCentavos(item.gastoSemanaCentavos)} · meta ${formatarReaisDeCentavos(item.metaSemanaCentavos)} · ${cats}</span>`;
-    hist.appendChild(li);
-  });
+  if (hist && histVazio) {
+    hist.innerHTML = '';
+    histVazio.classList.toggle('hidden', pacote.historico.length > 0);
+    pacote.historico.forEach((item) => {
+      const li = document.createElement('li');
+      li.className = 'resumo-historico-item py-3 cursor-pointer';
+      li.dataset.domingo = item.semana.fim;
+      const cats = item.categorias.map((c) => c.nome).join(', ') || 'sem categorias';
+      li.innerHTML = `<span class="font-semibold nums">${formatarDataBr(item.semana.inicio)} a ${formatarDataBr(item.semana.fim)}</span>
+        <span class="block text-sm text-[var(--text-3)]">Gasto ${formatarReaisDeCentavos(item.gastoSemanaCentavos)} · meta ${formatarReaisDeCentavos(item.metaSemanaCentavos)} · ${cats}</span>`;
+      hist.appendChild(li);
+    });
+  }
   renderizarConferencia();
+  if (!document.getElementById('drillBackdrop')?.classList.contains('hidden')) {
+    renderizarDrilldown();
+  }
 }
 
 function renderizarConferencia() {
@@ -589,17 +890,38 @@ const atualizarTotais = (gastos = []) => {
   totalEsposaDivididoEl.textContent = `Contas divididas: ${formatarMoeda(totalContasDivididas)}`;
 };
 
+function garantirFixosMutaveis() {
+  const monthKey = getMonthKey();
+  if (fixosProjetadosEmTela) {
+    allData[monthKey] = fixosRenderCache.map((g) => ({ ...g }));
+    fixosProjetadosEmTela = false;
+    fixosRenderCache = allData[monthKey];
+    document.getElementById('fixosProjecaoAviso')?.classList.add('hidden');
+  }
+  if (!allData[monthKey]) allData[monthKey] = [];
+  return monthKey;
+}
+
 const displayMonthData = () => {
   const monthKey = getMonthKey();
-  if (!allData[monthKey]) allData[monthKey] = [];
+  const resultado = gastosDoMesComProjecao(allData, monthKey);
+  fixosProjetadosEmTela = Boolean(resultado.soProjecao);
+  if (resultado.soProjecao) {
+    fixosRenderCache = resultado.gastos;
+  } else {
+    if (!allData[monthKey]) allData[monthKey] = [];
+    fixosRenderCache = allData[monthKey];
+  }
+  const aviso = document.getElementById('fixosProjecaoAviso');
+  if (aviso) aviso.classList.toggle('hidden', !fixosProjetadosEmTela);
   currentMonthDisplay.textContent = formatarDisplayMes();
-  renderizarTabela(allData[monthKey]);
+  renderizarTabela(fixosRenderCache);
   renderizarCiclo();
 };
 
 function handleTableActions(event) {
   const target = event.target;
-  const monthKey = getMonthKey();
+  const monthKey = garantirFixosMutaveis();
   const index = target.dataset.index;
   if (!allData[monthKey] || !allData[monthKey][index]) return;
 
@@ -659,8 +981,7 @@ const adicionarGasto = () => {
     alert('Preencha a descrição e um valor válido.');
     return;
   }
-  const monthKey = getMonthKey();
-  if (!allData[monthKey]) allData[monthKey] = [];
+  const monthKey = garantirFixosMutaveis();
   allData[monthKey].push({ descricao, valor, status: 'pendente', dividido: false });
   descricaoInput.value = '';
   valorInput.value = '';
@@ -680,7 +1001,7 @@ const handleMonthChange = (direction) => {
 
 const handleCopyToNextMonth = () => {
   const currentMonthKey = getMonthKey();
-  const gastosAtuais = allData[currentMonthKey];
+  const gastosAtuais = (fixosRenderCache && fixosRenderCache.length ? fixosRenderCache : allData[currentMonthKey]);
   if (!gastosAtuais || gastosAtuais.length === 0) {
     alert('Não há gastos para copiar.');
     return;
@@ -1347,6 +1668,61 @@ function initialize() {
     document.getElementById('resumoCopiarBtn')?.addEventListener('click', () => copiarTextoResumo(true));
     document.getElementById('resumoCopiarDeNovoBtn')?.addEventListener('click', () => copiarTextoResumo(false));
     tabResumo.addEventListener('click', () => mostrarAba('resumo'));
+    document.getElementById('resumoSemanaAnteriorBtn')?.addEventListener('click', () => {
+      if (indiceSemanaDetalhe == null) semanaDetalheSelecionada(dataIsoSaoPaulo());
+      indiceSemanaDetalhe -= 1;
+      renderizarResumoSemanal();
+    });
+    document.getElementById('resumoSemanaProximaBtn')?.addEventListener('click', () => {
+      if (indiceSemanaDetalhe == null) semanaDetalheSelecionada(dataIsoSaoPaulo());
+      indiceSemanaDetalhe += 1;
+      renderizarResumoSemanal();
+    });
+    const painelResumoEl = document.getElementById('painelResumo');
+    painelResumoEl?.addEventListener('click', (event) => {
+      const catBtn = event.target.closest('.grade-cat');
+      if (catBtn?.dataset.cat) {
+        abrirDrilldown({
+          categoriaId: catBtn.dataset.cat,
+          titulo: nomeCategoriaNativa(catBtn.dataset.cat),
+        });
+        return;
+      }
+      const chip = event.target.closest('.chip-item');
+      if (chip?.dataset.item) {
+        abrirDrilldown({
+          itemChave: chip.dataset.item,
+          titulo: chip.dataset.nome || chip.dataset.item,
+        });
+        return;
+      }
+      const item = event.target.closest('.diario-item');
+      if (item) {
+        abrirDrilldown({
+          categoriaId: item.dataset.cat || null,
+          titulo: item.dataset.desc || nomeCategoriaNativa(item.dataset.cat),
+        });
+        return;
+      }
+      const diaChip = event.target.closest('.dia-chip');
+      if (diaChip?.dataset.dia) {
+        diaMobileIso = diaChip.dataset.dia;
+        renderizarResumoSemanal();
+      }
+    });
+    document.getElementById('drillFecharBtn')?.addEventListener('click', fecharDrilldown);
+    document.getElementById('drillBackdrop')?.addEventListener('click', (event) => {
+      if (event.target.id === 'drillBackdrop') fecharDrilldown();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') fecharDrilldown();
+    });
+    document.querySelectorAll('.drill-recorte').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        drillFiltro.recorte = btn.dataset.recorte;
+        renderizarDrilldown();
+      });
+    });
     document.getElementById('resumoHistorico')?.addEventListener('click', (event) => {
       const item = event.target.closest('.resumo-historico-item');
       if (!item?.dataset.domingo) return;

@@ -76,6 +76,61 @@ export function semanaSegundaADomingo(dataIso) {
   return { inicio, fim };
 }
 
+const NOMES_DIA_SEXTA_QUINTA = Object.freeze(['Sex', 'Sáb', 'Dom', 'Seg', 'Ter', 'Qua', 'Qui']);
+
+/**
+ * Semana sexta a quinta-feira (RN-25) no fuso America/Sao_Paulo.
+ * Sexta = início; quinta = fim. Sem toggle Seg–Dom.
+ */
+export function semanaSextaAQuinta(dataIso) {
+  const wd = diaDaSemanaIso(dataIso);
+  const offsetSexta = wd >= 5 ? 5 - wd : -(wd + 2);
+  const inicio = somarDiasIso(dataIso, offsetSexta);
+  const fim = somarDiasIso(inicio, 6);
+  return { inicio, fim };
+}
+
+/** Os 7 dias civis da janela Sex–Qui, na ordem. */
+export function diasDaSemanaSextaAQuinta(semana) {
+  const inicio = semana?.inicio;
+  return Array.from({ length: 7 }, (_, i) => ({
+    iso: somarDiasIso(inicio, i),
+    rotulo: NOMES_DIA_SEXTA_QUINTA[i],
+    indice: i,
+  }));
+}
+
+/**
+ * Fatia o ciclo em semanas Sex–Qui consecutivas que cruzam [inicio, fim].
+ * Não pula nem sobrepõe dias: cada dia civil cai em no máximo uma janela.
+ */
+export function semanasSextaAQuintaDoCiclo(ciclo) {
+  if (!ciclo?.inicio || !ciclo?.fim) return [];
+  const lista = [];
+  let cursor = semanaSextaAQuinta(ciclo.inicio);
+  while (cursor.inicio <= ciclo.fim) {
+    if (cursor.fim >= ciclo.inicio) {
+      lista.push({
+        ...cursor,
+        indice: lista.length,
+        numero: lista.length + 1,
+      });
+    }
+    cursor = { inicio: somarDiasIso(cursor.inicio, 7), fim: somarDiasIso(cursor.fim, 7) };
+    if (lista.length > 12) break;
+  }
+  return lista;
+}
+
+/** Confere o fatiamento: fim da semana i + 1 dia = início da semana i+1. */
+export function fatiamentoConsecutivo(semanas) {
+  for (let i = 1; i < semanas.length; i += 1) {
+    if (somarDiasIso(semanas[i - 1].fim, 1) !== semanas[i].inicio) return false;
+    if (semanas[i].inicio <= semanas[i - 1].fim) return false;
+  }
+  return true;
+}
+
 /**
  * Semana já fechada (segunda a domingo). No domingo, fecha a semana de hoje;
  * nos outros dias, a última que terminou no domingo anterior.
