@@ -57,7 +57,7 @@
             outline-offset: 2px;
         }
         .nav-btn { background-color: var(--surface); border: 1px solid var(--border); color: var(--text); box-shadow: none; }
-        .nav-btn:hover { background-color: var(--row-hover); border-color: var(--border-strong); }
+        .nav-btn:hover:not(:disabled) { background-color: var(--row-hover); border-color: var(--border-strong); }
         .nav-btn:disabled { opacity: 0.4; cursor: not-allowed; }
         .card, .total-card { background-color: var(--surface); border-color: var(--border); }
         input, select, textarea { background-color: var(--surface-raised); border-color: var(--border); color: var(--text); }
@@ -131,32 +131,37 @@
                     <button type="button" id="visaoPrincipalCicloBtn" class="tab-ativa px-4 py-2 rounded-md text-sm font-semibold">Ciclo do salário</button>
                     <button type="button" id="visaoPrincipalMesBtn" class="tab-inativa px-4 py-2 rounded-md text-sm font-semibold">Mês</button>
                 </div>
-                <p id="cicloPeriodo" class="mt-2 text-sm text-gray-600 dark:text-gray-400"></p>
+                <div id="cicloNavegacao" class="mt-4 flex flex-wrap items-center justify-center gap-3">
+                    <button type="button" id="cicloAnteriorBtn" class="nav-btn p-2 rounded-md" aria-label="Ciclo anterior">‹</button>
+                    <p id="cicloPeriodo" class="mt-0 text-sm text-gray-600 dark:text-gray-400 nums min-w-[16rem] text-center" aria-live="polite"></p>
+                    <button type="button" id="cicloProximoBtn" class="nav-btn p-2 rounded-md" aria-label="Próximo ciclo">›</button>
+                </div>
+                <button type="button" id="cicloAtualBtn" class="mt-2 hidden tab-inativa px-3 py-1 rounded-md text-sm font-semibold">Voltar ao ciclo atual</button>
             </div>
             <div id="painelIndicadoresCiclo" class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
                 <div class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700">
-                    <h3 class="text-sm text-gray-500">Saldo atual (contas somadas)</h3>
-                    <p id="cicloSaldo" class="mt-1 text-2xl font-semibold"></p>
-                    <p id="cicloSaldosContas" class="mt-2 text-xs text-gray-500"></p>
+                    <h3 id="cicloSaldoTitulo" class="text-sm text-gray-500">Saldo atual (contas somadas)</h3>
+                    <p id="cicloSaldo" class="mt-1 text-2xl font-semibold nums"></p>
+                    <p id="cicloSaldosContas" class="mt-2 text-xs text-gray-500 nums"></p>
                     <div id="cicloChequeEspecial" class="hidden mt-3 p-3 rounded-md bg-red-100 dark:bg-red-900/40 text-red-800 dark:text-red-200 text-sm font-semibold" role="status">
                         <p id="cicloChequeEspecialMsg"></p>
                         <p id="cicloChequeEspecialLembrete" class="mt-1 font-normal"></p>
                     </div>
                 </div>
                 <div class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700">
-                    <h3 class="text-sm text-gray-500">Dias até o próximo pagamento</h3>
-                    <p id="cicloDias" class="mt-1 text-2xl font-semibold"></p>
-                    <p id="cicloProximoPagamento" class="mt-2 text-xs text-gray-500"></p>
+                    <h3 id="cicloDiasTitulo" class="text-sm text-gray-500">Dias até o próximo pagamento</h3>
+                    <p id="cicloDias" class="mt-1 text-2xl font-semibold nums"></p>
+                    <p id="cicloProximoPagamento" class="mt-2 text-xs text-gray-500 nums"></p>
                 </div>
                 <div class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700">
-                    <h3 class="text-sm text-gray-500">Disponível por dia</h3>
-                    <p id="cicloDisponivel" class="mt-1 text-2xl font-semibold"></p>
-                    <p id="cicloDisponivelDetalhe" class="mt-2 text-xs text-gray-500"></p>
+                    <h3 id="cicloDisponivelTitulo" class="text-sm text-gray-500">Disponível por dia</h3>
+                    <p id="cicloDisponivel" class="mt-1 text-2xl font-semibold nums"></p>
+                    <p id="cicloDisponivelDetalhe" class="mt-2 text-xs text-gray-500 nums"></p>
                 </div>
                 <div id="cicloMetaCard" class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow border dark:border-gray-700">
-                    <h3 class="text-sm text-gray-500">Média semanal × meta da semana</h3>
-                    <p id="cicloMedia" class="mt-1 text-2xl font-semibold"></p>
-                    <p id="cicloMeta" class="mt-2 text-sm"></p>
+                    <h3 id="cicloMediaTitulo" class="text-sm text-gray-500">Média semanal × meta da semana</h3>
+                    <p id="cicloMedia" class="mt-1 text-2xl font-semibold nums"></p>
+                    <p id="cicloMeta" class="mt-2 text-sm nums"></p>
                     <p id="cicloDiferencaMeta" class="mt-2 text-sm font-semibold hidden"></p>
                 </div>
             </div>
@@ -188,11 +193,11 @@
                 <h2 class="text-lg font-semibold mb-2">Total por item</h2>
                 <p class="text-xs text-gray-500 mb-3">O total segue a visão aberta. Maiúsculas, acentos, espaços e plural simples não separam o item. Nome parecido só junta se você confirmar.</p>
                 <div class="flex flex-wrap gap-2 mb-3" id="visaoItensBotoes">
-                    <button type="button" data-visao="semana" class="visao-item-btn px-3 py-1 rounded-md text-sm font-semibold">Semana (seg–dom)</button>
+                    <button type="button" data-visao="semana" class="visao-item-btn px-3 py-1 rounded-md text-sm font-semibold">Esta semana</button>
                     <button type="button" data-visao="ciclo" class="visao-item-btn px-3 py-1 rounded-md text-sm font-semibold">Ciclo</button>
                     <button type="button" data-visao="mes" class="visao-item-btn px-3 py-1 rounded-md text-sm font-semibold">Mês</button>
                 </div>
-                <p id="visaoItensPeriodo" class="text-sm text-gray-500 mb-3"></p>
+                <p id="visaoItensPeriodo" class="text-sm text-gray-500 mb-3 nums"></p>
                 <ul id="listaTotaisItens" class="divide-y divide-gray-100 dark:divide-gray-700"></ul>
                 <p id="listaTotaisItensVazia" class="text-sm text-gray-500 hidden">Nenhum item nesta visão.</p>
                 <div id="detalheItem" class="hidden mt-4 p-4 rounded-lg border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-900/40">
@@ -215,10 +220,13 @@
                 <p class="mt-1 text-xs text-[var(--text-3)]">Janela fixa sexta a quinta-feira (America/São Paulo). Sem toggle Seg–Dom.</p>
                 <p id="resumoPeriodo" class="mt-2 text-sm text-[var(--text-2)] nums"></p>
             </div>
-            <div class="flex items-center justify-center gap-3 mb-6">
+            <div class="flex flex-wrap items-center justify-center gap-3 mb-2">
                 <button type="button" id="resumoSemanaAnteriorBtn" class="nav-btn p-2 rounded-md" aria-label="Semana anterior">‹</button>
-                <p id="resumoSeletorSemana" class="text-sm sm:text-base font-semibold nums min-w-[14rem] text-center"></p>
+                <p id="resumoSeletorSemana" class="text-sm sm:text-base font-semibold nums min-w-[14rem] text-center" aria-live="polite"></p>
                 <button type="button" id="resumoSemanaProximaBtn" class="nav-btn p-2 rounded-md" aria-label="Próxima semana">›</button>
+            </div>
+            <div class="flex justify-center mb-6">
+                <button type="button" id="resumoSemanaAtualBtn" class="hidden tab-inativa px-3 py-1 rounded-md text-sm font-semibold">Voltar à semana atual</button>
             </div>
             <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
                 <div class="surface rounded-xl p-4">

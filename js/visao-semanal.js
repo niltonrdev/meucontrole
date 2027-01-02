@@ -160,15 +160,21 @@ export function diarioDaSemana({ lancamentos, semana }) {
   });
 }
 
+export function mesDoPeriodoSelecionado({ semana, ciclo, year, month, hojeIso } = {}) {
+  if (Number.isInteger(year) && Number.isInteger(month)) return { year, month };
+  const ancora = semana?.inicio || ciclo?.inicio || hojeIso;
+  const partes = partesDeIso(ancora);
+  return { year: partes.year, month: partes.month };
+}
+
 export function periodoDoRecorte(tipo, { semana, ciclo, year, month, hojeIso } = {}) {
   if (tipo === 'ciclo') {
     const c = ciclo || cicloDoSalario(hojeIso);
     return { inicio: c.inicio, fim: c.fim };
   }
   if (tipo === 'mes') {
-    const y = year ?? partesDeIso(hojeIso).year;
-    const m = month ?? partesDeIso(hojeIso).month;
-    return periodoMesCalendario(y, m);
+    const mes = mesDoPeriodoSelecionado({ semana, ciclo, year, month, hojeIso });
+    return periodoMesCalendario(mes.year, mes.month);
   }
   const s = semana || semanaSextaAQuinta(hojeIso);
   return { inicio: s.inicio, fim: s.fim };
