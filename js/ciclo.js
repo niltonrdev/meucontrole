@@ -173,3 +173,128 @@ export function periodoMesCalendario(year, month) {
 export function chaveCiclo(ciclo) {
   return ciclo.inicio;
 }
+
+/** Data ISO mais antiga entre os lançamentos (ignora vazios). */
+export function dataIsoMaisAntiga(lancamentos) {
+  let min = null;
+  for (const lanc of lancamentos || []) {
+    const data = lanc?.data;
+    if (!data) continue;
+    if (min == null || data < min) min = data;
+  }
+  return min;
+}
+
+export function deslocarSemanaSextaAQuinta(semana, deltaSemanas) {
+  const d = Number(deltaSemanas) * 7;
+  return { inicio: somarDiasIso(semana.inicio, d), fim: somarDiasIso(semana.fim, d) };
+}
+
+/**
+ * Primeira semana Sex–Qui navegável para trás: a que contém o lançamento mais antigo.
+ * Sem lançamentos, a semana atual (não há histórico).
+ */
+export function semanaLimiteParaTras(lancamentos, hojeIso) {
+  const atual = semanaSextaAQuinta(hojeIso);
+  const antiga = dataIsoMaisAntiga(lancamentos);
+  if (!antiga) return atual;
+  const daAntiga = semanaSextaAQuinta(antiga);
+  return daAntiga.inicio < atual.inicio ? daAntiga : atual;
+}
+
+/** Última semana Sex–Qui do ciclo atual (inclui a seguinte à atual, se ainda couber no ciclo). */
+export function semanaMaximaNavegavel(hojeIso) {
+  const ciclo = cicloDoSalario(hojeIso);
+  const semanas = semanasSextaAQuintaDoCiclo(ciclo);
+  if (semanas.length) return { inicio: semanas[semanas.length - 1].inicio, fim: semanas[semanas.length - 1].fim };
+  const atual = semanaSextaAQuinta(hojeIso);
+  return deslocarSemanaSextaAQuinta(atual, 1);
+}
+
+export function limitarSemanaNavegavel(semana, lancamentos, hojeIso) {
+  const limite = semanaLimiteParaTras(lancamentos, hojeIso);
+  const maxima = semanaMaximaNavegavel(hojeIso);
+  let inicio = semana?.inicio || semanaSextaAQuinta(hojeIso).inicio;
+  if (inicio < limite.inicio) inicio = limite.inicio;
+  if (inicio > maxima.inicio) inicio = maxima.inicio;
+  return semanaSextaAQuinta(inicio);
+}
+
+export function podeVoltarSemana(semana, limite) {
+  return Boolean(semana?.inicio && limite?.inicio && semana.inicio > limite.inicio);
+}
+
+export function podeAvancarSemana(semana, maxima) {
+  return Boolean(semana?.inicio && maxima?.inicio && semana.inicio < maxima.inicio);
+}
+
+/**
+ * Semanas Sex–Qui consecutivas do limite (lançamento mais antigo) até o fim do ciclo atual.
+ * Atravessa a fronteira do ciclo sem pular nem sobrepor dias.
+ */
+export function semanasNavegaveisSextaAQuinta(lancamentos, hojeIso) {
+  const limite = semanaLimiteParaTras(lancamentos, hojeIso);
+  const maxima = semanaMaximaNavegavel(hojeIso);
+  const lista = [];
+  let cursor = { inicio: limite.inicio, fim: limite.fim };
+  while (cursor.inicio <= maxima.inicio) {
+    lista.push({
+      ...cursor,
+      indice: lista.length,
+      numero: lista.length + 1,
+    });
+    cursor = deslocarSemanaSextaAQuinta(cursor, 1);
+    if (lista.length > 260) break;
+  }
+  return lista;
+}
+
+export function cicloAnterior(ciclo) {
+  return cicloDoSalario(somarDiasIso(ciclo.inicio, -1));
+}
+
+export function cicloSeguinte(ciclo) {
+  return cicloDoSalario(ciclo.proximoPagamento);
+}
+
+/** Ciclo do lançamento mais antigo; sem lançamentos, o ciclo atual. */
+export function cicloLimiteParaTras(lancamentos, hojeIso) {
+  const atual = cicloDoSalario(hojeIso);
+  const antiga = dataIsoMaisAntiga(lancamentos);
+  if (!antiga) return atual;
+  const doAntigo = cicloDoSalario(antiga);
+  return doAntigo.inicio < atual.inicio ? doAntigo : atual;
+}
+
+export function cicloEhAtual(ciclo, hojeIso) {
+  return ciclo?.inicio === cicloDoSalario(hojeIso).inicio;
+}
+
+export function cicloEhFechado(ciclo, hojeIso) {
+  return Boolean(ciclo?.fim && hojeIso > ciclo.fim);
+}
+
+export function limitarCicloNavegavel(ciclo, lancamentos, hojeIso) {
+  const limite = cicloLimiteParaTras(lancamentos, hojeIso);
+  const atual = cicloDoSalario(hojeIso);
+  let escolhido = ciclo || atual;
+  if (escolhido.inicio < limite.inicio) escolhido = limite;
+  if (escolhido.inicio > atual.inicio) escolhido = atual;
+  return escolhido;
+}
+
+export function podeVoltarCiclo(ciclo, limite) {
+  return Boolean(ciclo?.inicio && limite?.inicio && ciclo.inicio > limite.inicio);
+}
+
+export function podeAvancarCiclo(ciclo, atual) {
+  return Boolean(ciclo?.inicio && atual?.inicio && ciclo.inicio < atual.inicio);
+}
+
+export function formatarPeriodoBr(inicioIso, fimIso) {
+  const fmt = (iso) => {
+    const [y, m, d] = String(iso).split('-');
+    return `${d}/${m}/${y}`;
+  };
+  return `De ${fmt(inicioIso)} a ${fmt(fimIso)}`;
+}

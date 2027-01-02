@@ -8,15 +8,17 @@ import {
 } from './saldo.js';
 import {
   cicloDoSalario,
+  cicloEhFechado,
   diasAte,
   noIntervalo,
   partesDeIso,
   periodoMesCalendario,
   semanaSegundaADomingo,
+  semanaSextaAQuinta,
 } from './ciclo.js';
+import { chaveMes } from './fuso.js';
 
 export const VISAO_PRINCIPAL_PADRAO = 'ciclo';
-import { chaveMes } from './fuso.js';
 
 function valorMinhaParteCentavos(gasto) {
   const reais = gasto.dividido ? Number(gasto.valor) / 2 : Number(gasto.valor);
@@ -44,9 +46,56 @@ export function gastosVariaveisNoPeriodo(lancamentos, inicio, fim) {
 
 /**
  * Indicadores da visão principal do ciclo (US-06, RN-08, RN-09, RN-13, RN-14).
+ * `dataRefIso` escolhe o ciclo (navegação para ciclos anteriores). Sem ela, usa `hojeIso`.
+ *
+ * Ciclo fechado (já passou do fim): não reaproveita saldo atual, dias até o pagamento
+ * nem disponível por dia — equivalentes do período: entradas, total gasto e média semanal.
  */
-export function indicadoresDoCiclo({ lancamentos, gastosPorMes, hojeIso }) {
-  const ciclo = cicloDoSalario(hojeIso);
+export function indicadoresDoCiclo({ lancamentos, gastosPorMes, hojeIso, dataRefIso }) {
+  const ref = dataRefIso || hojeIso;
+  const ciclo = cicloDoSalario(ref);
+  const fechado = cicloEhFechado(ciclo, hojeIso);
+
+  const noCiclo = lancamentosNoPeriodo(lancamentos, ciclo.inicio, ciclo.fim);
+  const totaisCiclo = totaisDoPeriodo(noCiclo, lancamentos);
+  const fimGastos = fechado ? ciclo.fim : hojeIso < ciclo.fim ? hojeIso : ciclo.fim;
+  const gastosCicloCentavos = gastosVariaveisNoPeriodo(lancamentos, ciclo.inicio, fimGastos).reduce(
+    (acc, l) => acc + valorGastoNiltonCentavos(l, lancamentos),
+    0,
+  );
+  const diasMedia = fechado
+    ? Math.max(1, diasAte(ciclo.inicio, ciclo.fim) + 1)
+    : Math.max(1, diasAte(ciclo.inicio, hojeIso) + 1);
+  const mediaSemanalCentavos = Math.round(gastosCicloCentavos / (diasMedia / 7));
+
+  const semana = fechado ? semanaSextaAQuinta(ciclo.fim) : semanaSegundaADomingo(hojeIso);
+  const gastoSemanaCentavos = gastosVariaveisNoPeriodo(lancamentos, semana.inicio, semana.fim).reduce(
+    (acc, l) => acc + valorGastoNiltonCentavos(l, lancamentos),
+    0,
+  );
+
+  if (fechado) {
+    return {
+      ciclo,
+      semana,
+      cicloFechado: true,
+      saldoAtualCentavos: null,
+      reservadoFaturaCentavos: null,
+      fixosPendentesCentavos: null,
+      diasAtePagamento: null,
+      disponivelPorDiaCentavos: null,
+      metaSemanaCentavos: null,
+      mediaSemanalCentavos,
+      gastoSemanaCentavos,
+      gastosCicloCentavos,
+      entradasCicloCentavos: totaisCiclo.entradasCentavos,
+      totaisCiclo,
+      gastosDoDiaCentavos: null,
+      acimaDaMeta: false,
+      diferencaMetaCentavos: 0,
+    };
+  }
+
   const saldoAtualCentavos = saldoTotalCentavos(lancamentos);
   const reservadoFaturaCentavos = valorReservadoFatura(lancamentos);
   const fixosPendentesCentavos = fixosAPagarNoCicloCentavos(gastosPorMes, ciclo);
@@ -54,29 +103,13 @@ export function indicadoresDoCiclo({ lancamentos, gastosPorMes, hojeIso }) {
   const numerador = saldoAtualCentavos - fixosPendentesCentavos - reservadoFaturaCentavos;
   const disponivelPorDiaCentavos = diasAtePagamento > 0 ? Math.round(numerador / diasAtePagamento) : numerador;
   const metaSemanaCentavos = disponivelPorDiaCentavos * 7;
-
-  const noCiclo = lancamentosNoPeriodo(lancamentos, ciclo.inicio, ciclo.fim);
-  const totaisCiclo = totaisDoPeriodo(noCiclo, lancamentos);
-  const gastosCicloAteHoje = gastosVariaveisNoPeriodo(
-    lancamentos,
-    ciclo.inicio,
-    hojeIso < ciclo.fim ? hojeIso : ciclo.fim,
-  ).reduce((acc, l) => acc + valorGastoNiltonCentavos(l, lancamentos), 0);
-  const diasDecorridos = Math.max(1, diasAte(ciclo.inicio, hojeIso) + 1);
-  const mediaSemanalCentavos = Math.round(gastosCicloAteHoje / (diasDecorridos / 7));
-
-  const semana = semanaSegundaADomingo(hojeIso);
-  const gastoSemanaCentavos = gastosVariaveisNoPeriodo(lancamentos, semana.inicio, semana.fim).reduce(
-    (acc, l) => acc + valorGastoNiltonCentavos(l, lancamentos),
-    0,
-  );
-
   const acimaDaMeta = mediaSemanalCentavos > metaSemanaCentavos;
   const diferencaMetaCentavos = mediaSemanalCentavos - metaSemanaCentavos;
 
   return {
     ciclo,
     semana,
+    cicloFechado: false,
     saldoAtualCentavos,
     reservadoFaturaCentavos,
     fixosPendentesCentavos,
@@ -85,6 +118,8 @@ export function indicadoresDoCiclo({ lancamentos, gastosPorMes, hojeIso }) {
     metaSemanaCentavos,
     mediaSemanalCentavos,
     gastoSemanaCentavos,
+    gastosCicloCentavos,
+    entradasCicloCentavos: totaisCiclo.entradasCentavos,
     totaisCiclo,
     gastosDoDiaCentavos: gastosDoDia(lancamentos, hojeIso),
     acimaDaMeta,

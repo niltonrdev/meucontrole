@@ -18,9 +18,24 @@ import {
 } from 'https://www.gstatic.com/firebasejs/9.17.1/firebase-firestore.js';
 import { formatarMesAno, partesDataSaoPaulo, chaveMes, somarMeses, dataIsoSaoPaulo } from './fuso.js';
 import {
+  cicloAnterior,
   cicloDoSalario,
+  cicloEhAtual,
+  cicloLimiteParaTras,
+  cicloSeguinte,
   diaDaSemanaIso,
+  deslocarSemanaSextaAQuinta,
+  formatarPeriodoBr,
+  limitarCicloNavegavel,
+  limitarSemanaNavegavel,
+  partesDeIso,
+  podeAvancarCiclo,
+  podeAvancarSemana,
+  podeVoltarCiclo,
+  podeVoltarSemana,
   semanaFechada,
+  semanaLimiteParaTras,
+  semanaMaximaNavegavel,
   semanaSextaAQuinta,
   semanasSextaAQuintaDoCiclo,
 } from './ciclo.js';
@@ -77,6 +92,7 @@ import {
   formatarDataDiaMes,
   gradeSemanal,
   kpisSemanaDetalhada,
+  mesDoPeriodoSelecionado,
   nomeCategoriaNativa,
   resumoConsolidado,
 } from './visao-semanal.js';
@@ -148,7 +164,8 @@ let visaoItensTipo = 'semana';
 let itemAbertoChave = null;
 let resumoExibido = null;
 let renderizarEntradas = () => {};
-let indiceSemanaDetalhe = null;
+let semanaDetalheInicio = null;
+let cicloRefIso = null;
 let diaMobileIso = null;
 let drillFiltro = { categoriaId: null, itemChave: null, recorte: 'semana', titulo: '' };
 let fixosProjetadosEmTela = false;
@@ -188,6 +205,9 @@ function aplicarSeletorVisaoPrincipal() {
   document.getElementById('painelIndicadoresCiclo')?.classList.toggle('hidden', !noCiclo);
   document.getElementById('cicloMetaRodape')?.classList.toggle('hidden', !noCiclo);
   document.getElementById('painelIndicadoresMes')?.classList.toggle('hidden', noCiclo);
+  document.getElementById('cicloAnteriorBtn')?.classList.toggle('hidden', !noCiclo);
+  document.getElementById('cicloProximoBtn')?.classList.toggle('hidden', !noCiclo);
+  document.getElementById('cicloAtualBtn')?.classList.toggle('hidden', !noCiclo || !cicloRefIso);
 }
 
 function renderizarVisaoMes() {
@@ -209,36 +229,84 @@ function renderizarVisaoMes() {
 function renderizarCiclo() {
   const periodoEl = document.getElementById('cicloPeriodo');
   if (!periodoEl) return;
-  aplicarSeletorVisaoPrincipal();
   const hojeIso = dataIsoSaoPaulo();
-  const ind = indicadoresDoCiclo({ lancamentos, gastosPorMes: allData, hojeIso });
+  const cicloSel = cicloSelecionado(hojeIso);
+  aplicarSeletorVisaoPrincipal();
+  const ind = indicadoresDoCiclo({
+    lancamentos,
+    gastosPorMes: allData,
+    hojeIso,
+    dataRefIso: cicloSel.inicio,
+  });
   const saldos = saldosPorConta(lancamentos);
+  const limiteCiclo = cicloLimiteParaTras(lancamentos, hojeIso);
+  const cicloHoje = cicloDoSalario(hojeIso);
+  const prevCiclo = document.getElementById('cicloAnteriorBtn');
+  const nextCiclo = document.getElementById('cicloProximoBtn');
+  if (prevCiclo) prevCiclo.disabled = !podeVoltarCiclo(cicloSel, limiteCiclo);
+  if (nextCiclo) nextCiclo.disabled = !podeAvancarCiclo(cicloSel, cicloHoje);
+  const atualBtn = document.getElementById('cicloAtualBtn');
+  if (atualBtn) {
+    const mostrarAtual = visaoPrincipalTipo === 'ciclo' && !cicloEhAtual(cicloSel, hojeIso);
+    atualBtn.classList.toggle('hidden', !mostrarAtual);
+  }
   periodoEl.textContent =
     visaoPrincipalTipo === 'ciclo'
-      ? `De ${formatarDataBr(ind.ciclo.inicio)} a ${formatarDataBr(ind.ciclo.fim)} (visão principal)`
+      ? `${formatarPeriodoBr(ind.ciclo.inicio, ind.ciclo.fim)}${ind.cicloFechado ? ' · ciclo encerrado' : ' · visão principal'}`
       : 'Mês calendário (visão complementar)';
   renderizarVisaoMes();
-  document.getElementById('cicloSaldo').textContent = formatarReaisDeCentavos(ind.saldoAtualCentavos);
-  document.getElementById('cicloSaldosContas').textContent = CONTAS_PADRAO.map(
-    (c) => `${c.nome}: ${formatarReaisDeCentavos(saldos[c.id] || 0)}`,
-  ).join(' · ');
-  preencherAlertaChequeEspecial(saldos.bb || 0, {
-    caixa: 'cicloChequeEspecial',
-    msg: 'cicloChequeEspecialMsg',
-    lembrete: 'cicloChequeEspecialLembrete',
-  });
-  document.getElementById('cicloDias').textContent = String(ind.diasAtePagamento);
-  document.getElementById('cicloProximoPagamento').textContent =
-    `Próximo pagamento (última quinta): ${formatarDataBr(ind.ciclo.proximoPagamento)}`;
-  document.getElementById('cicloDisponivel').textContent = formatarReaisDeCentavos(ind.disponivelPorDiaCentavos);
-  document.getElementById('cicloDisponivelDetalhe').textContent =
-    `Saldo ${formatarReaisDeCentavos(ind.saldoAtualCentavos)} − fixos a pagar ${formatarReaisDeCentavos(ind.fixosPendentesCentavos)} − fatura reservada ${formatarReaisDeCentavos(ind.reservadoFaturaCentavos)}`;
+  const fechado = ind.cicloFechado;
+  document.getElementById('cicloSaldoTitulo').textContent = fechado
+    ? 'Entradas do ciclo'
+    : 'Saldo atual (contas somadas)';
+  document.getElementById('cicloSaldo').textContent = fechado
+    ? formatarReaisDeCentavos(ind.entradasCicloCentavos)
+    : formatarReaisDeCentavos(ind.saldoAtualCentavos);
+  document.getElementById('cicloSaldosContas').textContent = fechado
+    ? 'Saldo atual das contas não se aplica a um ciclo encerrado.'
+    : CONTAS_PADRAO.map((c) => `${c.nome}: ${formatarReaisDeCentavos(saldos[c.id] || 0)}`).join(' · ');
+  if (fechado) {
+    const caixa = document.getElementById('cicloChequeEspecial');
+    if (caixa) caixa.classList.add('hidden');
+  } else {
+    preencherAlertaChequeEspecial(saldos.bb || 0, {
+      caixa: 'cicloChequeEspecial',
+      msg: 'cicloChequeEspecialMsg',
+      lembrete: 'cicloChequeEspecialLembrete',
+    });
+  }
+  document.getElementById('cicloDiasTitulo').textContent = fechado
+    ? 'Dias até o próximo pagamento'
+    : 'Dias até o próximo pagamento';
+  document.getElementById('cicloDias').textContent = fechado ? 'Não se aplica' : String(ind.diasAtePagamento);
+  document.getElementById('cicloProximoPagamento').textContent = fechado
+    ? `Pagamento que encerrou o ciclo: ${formatarDataBr(ind.ciclo.proximoPagamento)}`
+    : `Próximo pagamento (última quinta): ${formatarDataBr(ind.ciclo.proximoPagamento)}`;
+  document.getElementById('cicloDisponivelTitulo').textContent = fechado
+    ? 'Total gasto no ciclo'
+    : 'Disponível por dia';
+  document.getElementById('cicloDisponivel').textContent = fechado
+    ? formatarReaisDeCentavos(ind.gastosCicloCentavos)
+    : formatarReaisDeCentavos(ind.disponivelPorDiaCentavos);
+  document.getElementById('cicloDisponivelDetalhe').textContent = fechado
+    ? 'Gastos variáveis do período fechado. Disponível por dia não se aplica ao passado.'
+    : `Saldo ${formatarReaisDeCentavos(ind.saldoAtualCentavos)} − fixos a pagar ${formatarReaisDeCentavos(ind.fixosPendentesCentavos)} − fatura reservada ${formatarReaisDeCentavos(ind.reservadoFaturaCentavos)}`;
+  document.getElementById('cicloMediaTitulo').textContent = fechado
+    ? 'Média semanal do ciclo'
+    : 'Média semanal × meta da semana';
   document.getElementById('cicloMedia').textContent = formatarReaisDeCentavos(ind.mediaSemanalCentavos);
-  document.getElementById('cicloMeta').textContent =
-    `Meta da semana: ${formatarReaisDeCentavos(ind.metaSemanaCentavos)} (disponível por dia × 7). Gasto desta semana (seg–dom): ${formatarReaisDeCentavos(ind.gastoSemanaCentavos)}.`;
+  document.getElementById('cicloMeta').textContent = fechado
+    ? `Ciclo fechado: média das variáveis no período. Meta (disponível × 7) não se aplica.`
+    : `Meta da semana: ${formatarReaisDeCentavos(ind.metaSemanaCentavos)} (disponível por dia × 7). Gasto desta semana (seg–dom): ${formatarReaisDeCentavos(ind.gastoSemanaCentavos)}.`;
   const diffEl = document.getElementById('cicloDiferencaMeta');
   const card = document.getElementById('cicloMetaCard');
-  if (ind.acimaDaMeta) {
+  const rodape = document.getElementById('cicloMetaRodape');
+  if (rodape) {
+    rodape.textContent = fechado
+      ? 'Indicadores do ciclo encerrado: entradas, total gasto e média semanal. Saldo atual e disponível por dia ficam no ciclo vigente.'
+      : 'A meta da semana é o disponível por dia vezes 7, para chegar ao pagamento sem estar devendo.';
+  }
+  if (!fechado && ind.acimaDaMeta) {
     diffEl.classList.remove('hidden');
     diffEl.textContent = `A média está ${formatarReaisDeCentavos(ind.diferencaMetaCentavos)} acima da meta.`;
     card.classList.add('ring-2', 'ring-red-500');
@@ -314,24 +382,33 @@ function nomeContaOuForma(lanc) {
   return [conta, forma].filter(Boolean).join(' · ');
 }
 
-function semanasDetalheAtual(hojeIso) {
-  const ciclo = cicloDoSalario(hojeIso);
-  return { ciclo, semanas: semanasSextaAQuintaDoCiclo(ciclo) };
+function cicloSelecionado(hojeIso) {
+  const atual = cicloDoSalario(hojeIso);
+  const bruto = cicloRefIso ? cicloDoSalario(cicloRefIso) : atual;
+  const escolhido = limitarCicloNavegavel(bruto, lancamentos, hojeIso);
+  cicloRefIso = cicloEhAtual(escolhido, hojeIso) ? null : escolhido.inicio;
+  return escolhido;
 }
 
 function semanaDetalheSelecionada(hojeIso) {
-  const { ciclo, semanas } = semanasDetalheAtual(hojeIso);
-  if (!semanas.length) {
-    const atual = semanaSextaAQuinta(hojeIso);
-    return { ciclo, semanas: [{ ...atual, numero: 1, indice: 0 }], indice: 0, semana: atual };
-  }
-  if (indiceSemanaDetalhe == null) {
-    const atual = semanaSextaAQuinta(hojeIso);
-    const idx = semanas.findIndex((s) => s.inicio === atual.inicio);
-    indiceSemanaDetalhe = idx >= 0 ? idx : semanas.length - 1;
-  }
-  indiceSemanaDetalhe = Math.min(Math.max(0, indiceSemanaDetalhe), semanas.length - 1);
-  return { ciclo, semanas, indice: indiceSemanaDetalhe, semana: semanas[indiceSemanaDetalhe] };
+  const atual = semanaSextaAQuinta(hojeIso);
+  const bruta = semanaDetalheInicio ? semanaSextaAQuinta(semanaDetalheInicio) : atual;
+  const semana = limitarSemanaNavegavel(bruta, lancamentos, hojeIso);
+  semanaDetalheInicio = semana.inicio === atual.inicio ? null : semana.inicio;
+  const ciclo = cicloDoSalario(semana.inicio);
+  const semanasCiclo = semanasSextaAQuintaDoCiclo(ciclo);
+  const indiceCiclo = semanasCiclo.findIndex((s) => s.inicio === semana.inicio);
+  return {
+    ciclo,
+    semana: {
+      ...semana,
+      numero: indiceCiclo >= 0 ? indiceCiclo + 1 : 1,
+      indice: indiceCiclo >= 0 ? indiceCiclo : 0,
+    },
+    limite: semanaLimiteParaTras(lancamentos, hojeIso),
+    maxima: semanaMaximaNavegavel(hojeIso),
+    atual,
+  };
 }
 
 function abrirDrilldown({ categoriaId = null, itemChave = null, titulo }) {
@@ -357,7 +434,15 @@ function renderizarDrilldown() {
   const erroEl = document.getElementById('drillErro');
   if (!tituloEl || !kpisEl) return;
   const hojeIso = dataIsoSaoPaulo();
-  const { ciclo, semana } = semanaDetalheSelecionada(hojeIso);
+  const { ciclo: cicloSemana, semana } = semanaDetalheSelecionada(hojeIso);
+  const ciclo = cicloSelecionado(hojeIso);
+  const mes = mesDoPeriodoSelecionado({
+    semana,
+    ciclo,
+    hojeIso,
+    year: abaAtual === 'resumo' ? partesDeIso(semana.inicio).year : partesDeIso(ciclo.inicio).year,
+    month: abaAtual === 'resumo' ? partesDeIso(semana.inicio).month : partesDeIso(ciclo.inicio).month,
+  });
   tituloEl.textContent = drillFiltro.titulo || 'Detalhe';
   document.querySelectorAll('.drill-recorte').forEach((btn) => {
     const ativa = btn.dataset.recorte === drillFiltro.recorte;
@@ -371,9 +456,9 @@ function renderizarDrilldown() {
     lancamentos,
     tipoRecorte: drillFiltro.recorte,
     semana,
-    ciclo,
-    year: visaoCalendario.year,
-    month: visaoCalendario.month,
+    ciclo: abaAtual === 'ciclo' ? ciclo : cicloSemana,
+    year: mes.year,
+    month: mes.month,
     hojeIso,
     categoriaId: drillFiltro.categoriaId,
     itemChave: drillFiltro.itemChave,
@@ -513,10 +598,10 @@ function renderizarDiario(diario) {
     .join('');
 }
 
-function renderizarConsolidado(ciclo, hojeIso) {
+function renderizarConsolidado(ciclo) {
   const el = document.getElementById('resumoConsolidado');
   if (!el) return;
-  const { year, month } = partesDeIsoSafe(hojeIso);
+  const { year, month } = partesDeIso(ciclo.proximoPagamento);
   const dados = resumoConsolidado({
     lancamentos,
     gastosPorMes: allData,
@@ -549,27 +634,25 @@ function renderizarConsolidado(ciclo, hojeIso) {
     <ul class="pl-1 space-y-1">${parcelasHtml}</ul>`;
 }
 
-function partesDeIsoSafe(iso) {
-  const [year, month] = String(iso).split('-').map(Number);
-  return { year, month };
-}
-
 function renderizarResumoSemanal() {
   const periodoEl = document.getElementById('resumoPeriodo');
   if (!periodoEl) return;
   const hojeIso = dataIsoSaoPaulo();
   const pacote = resumoSemanalDoApp({ lancamentos, gastosPorMes: allData, hojeIso });
   preencherCardResumo(pacote.atual);
-  const { ciclo, semanas, indice, semana } = semanaDetalheSelecionada(hojeIso);
+  const { ciclo, semana, limite, maxima, atual } = semanaDetalheSelecionada(hojeIso);
   const seletor = document.getElementById('resumoSeletorSemana');
   if (seletor) {
-    seletor.textContent = `Semana ${semana.numero || indice + 1} · ${formatarDataDiaMes(semana.inicio)} a ${formatarDataDiaMes(semana.fim)}`;
+    const atualTxt = semana.inicio === atual.inicio ? ' · esta semana' : '';
+    seletor.textContent = `Semana ${semana.numero} · ${formatarDataDiaMes(semana.inicio)} a ${formatarDataDiaMes(semana.fim)}${atualTxt}`;
   }
   const prev = document.getElementById('resumoSemanaAnteriorBtn');
   const next = document.getElementById('resumoSemanaProximaBtn');
-  if (prev) prev.disabled = indice <= 0;
-  if (next) next.disabled = indice >= semanas.length - 1;
-  periodoEl.textContent = `Ciclo ${formatarDataBr(ciclo.inicio)} a ${formatarDataBr(ciclo.fim)} · Sex–Qui`;
+  if (prev) prev.disabled = !podeVoltarSemana(semana, limite);
+  if (next) next.disabled = !podeAvancarSemana(semana, maxima);
+  const atualBtn = document.getElementById('resumoSemanaAtualBtn');
+  if (atualBtn) atualBtn.classList.toggle('hidden', semana.inicio === atual.inicio);
+  periodoEl.textContent = `${formatarPeriodoBr(ciclo.inicio, ciclo.fim)} · Sex–Qui`;
   const kpis = kpisSemanaDetalhada({ lancamentos, gastosPorMes: allData, semana });
   document.getElementById('resumoKpiTotal').textContent = formatarReaisDeCentavos(kpis.totalCentavos);
   document.getElementById('resumoKpiMeta').textContent = formatarReaisDeCentavos(kpis.metaCentavos);
@@ -588,7 +671,7 @@ function renderizarResumoSemanal() {
   const grade = gradeSemanal({ lancamentos, semana });
   renderizarGradeSemanal(grade);
   renderizarDiario(diarioDaSemana({ lancamentos, semana }));
-  renderizarConsolidado(ciclo, hojeIso);
+  renderizarConsolidado(ciclo);
   const hist = document.getElementById('resumoHistorico');
   const histVazio = document.getElementById('resumoHistoricoVazio');
   if (hist && histVazio) {
@@ -657,10 +740,18 @@ function renderizarConferencia() {
 
 function periodoItensAtual() {
   const hojeIso = dataIsoSaoPaulo();
+  const { semana } = semanaDetalheSelecionada(hojeIso);
+  const ciclo = cicloSelecionado(hojeIso);
+  const mes =
+    abaAtual === 'resumo'
+      ? partesDeIso(semana.inicio)
+      : partesDeIso(ciclo.inicio);
   return periodoDaVisaoAberta(visaoItensTipo, {
     hojeIso,
-    year: visaoMes.year,
-    month: visaoMes.month,
+    year: mes.year,
+    month: mes.month,
+    semana,
+    ciclo,
   });
 }
 
@@ -1636,6 +1727,27 @@ function initialize() {
       visaoCalendario = somarMeses(visaoCalendario.year, visaoCalendario.month, 1);
       renderizarVisaoMes();
     });
+    document.getElementById('cicloAnteriorBtn')?.addEventListener('click', () => {
+      const hojeIso = dataIsoSaoPaulo();
+      const atual = cicloSelecionado(hojeIso);
+      const limite = cicloLimiteParaTras(lancamentos, hojeIso);
+      if (!podeVoltarCiclo(atual, limite)) return;
+      cicloRefIso = cicloAnterior(atual).inicio;
+      renderizarCiclo();
+    });
+    document.getElementById('cicloProximoBtn')?.addEventListener('click', () => {
+      const hojeIso = dataIsoSaoPaulo();
+      const atual = cicloSelecionado(hojeIso);
+      const cicloHoje = cicloDoSalario(hojeIso);
+      if (!podeAvancarCiclo(atual, cicloHoje)) return;
+      const seguinte = cicloSeguinte(atual);
+      cicloRefIso = cicloEhAtual(seguinte, hojeIso) ? null : seguinte.inicio;
+      renderizarCiclo();
+    });
+    document.getElementById('cicloAtualBtn')?.addEventListener('click', () => {
+      cicloRefIso = null;
+      renderizarCiclo();
+    });
     const copiarTextoResumo = async (registrar) => {
       if (!resumoExibido) return;
       const texto = textoResumoChat(resumoExibido);
@@ -1669,13 +1781,21 @@ function initialize() {
     document.getElementById('resumoCopiarDeNovoBtn')?.addEventListener('click', () => copiarTextoResumo(false));
     tabResumo.addEventListener('click', () => mostrarAba('resumo'));
     document.getElementById('resumoSemanaAnteriorBtn')?.addEventListener('click', () => {
-      if (indiceSemanaDetalhe == null) semanaDetalheSelecionada(dataIsoSaoPaulo());
-      indiceSemanaDetalhe -= 1;
+      const hojeIso = dataIsoSaoPaulo();
+      const { semana, limite } = semanaDetalheSelecionada(hojeIso);
+      if (!podeVoltarSemana(semana, limite)) return;
+      semanaDetalheInicio = deslocarSemanaSextaAQuinta(semana, -1).inicio;
       renderizarResumoSemanal();
     });
     document.getElementById('resumoSemanaProximaBtn')?.addEventListener('click', () => {
-      if (indiceSemanaDetalhe == null) semanaDetalheSelecionada(dataIsoSaoPaulo());
-      indiceSemanaDetalhe += 1;
+      const hojeIso = dataIsoSaoPaulo();
+      const { semana, maxima } = semanaDetalheSelecionada(hojeIso);
+      if (!podeAvancarSemana(semana, maxima)) return;
+      semanaDetalheInicio = deslocarSemanaSextaAQuinta(semana, 1).inicio;
+      renderizarResumoSemanal();
+    });
+    document.getElementById('resumoSemanaAtualBtn')?.addEventListener('click', () => {
+      semanaDetalheInicio = null;
       renderizarResumoSemanal();
     });
     const painelResumoEl = document.getElementById('painelResumo');

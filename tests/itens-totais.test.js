@@ -57,13 +57,13 @@ describe('normalização do nome do item (RN-17)', () => {
 describe('total por item na visão aberta (RN-18, US-13)', () => {
   it('na semana soma Gatorade e gatorades (R$ 13,50) e lista as compras', () => {
     const lancamentos = [
-      saida('2026-11-12', [{ nome: 'Gatorade', valor: 650 }], '1'),
-      saida('2026-11-14', [{ nome: 'gatorades', valor: 700 }], '2'),
-      saida('2026-11-16', [{ nome: 'gatorade', valor: 800 }], '3'),
+      saida('2026-11-10', [{ nome: 'Gatorade', valor: 650 }], '1'),
+      saida('2026-11-12', [{ nome: 'gatorades', valor: 700 }], '2'),
+      saida('2026-11-13', [{ nome: 'gatorade', valor: 800 }], '3'),
     ];
     const semana = periodoDaVisaoAberta('semana', { hojeIso: '2026-11-12' });
-    assert.equal(semana.inicio, '2026-11-09');
-    assert.equal(semana.fim, '2026-11-15');
+    assert.equal(semana.inicio, '2026-11-06');
+    assert.equal(semana.fim, '2026-11-12');
     const totais = totaisPorItem(lancamentos, semana);
     assert.equal(totais.length, 1);
     assert.equal(totais[0].totalCentavos, 1350);

@@ -1,4 +1,4 @@
-import { cicloDoSalario, isoDePartes, semanaSegundaADomingo } from './ciclo.js';
+import { cicloDoSalario, isoDePartes, semanaSextaAQuinta } from './ciclo.js';
 
 /** RN-17: maiúsculas, acentos, espaços extras e plural simples não diferenciam o item. */
 export function normalizarNomeItem(nome) {
@@ -40,15 +40,23 @@ export function aliasesAposJuncao(aliases, nomeOrigem, nomeDestino) {
   return next;
 }
 
-/** RN-18: recorte da visão aberta — semana (seg–dom), ciclo do salário ou mês calendário. */
-export function periodoDaVisaoAberta(tipo, { hojeIso, year, month } = {}) {
-  if (tipo === 'semana') return semanaSegundaADomingo(hojeIso);
-  if (tipo === 'ciclo') {
-    const ciclo = cicloDoSalario(hojeIso);
-    return { inicio: ciclo.inicio, fim: ciclo.fim };
+/**
+ * Recorte da visão aberta: semana Sex–Qui selecionada, ciclo selecionado ou mês do período.
+ * Sem `semana`/`ciclo`, usa a janela de `hojeIso`.
+ */
+export function periodoDaVisaoAberta(tipo, { hojeIso, year, month, semana, ciclo } = {}) {
+  if (tipo === 'semana') {
+    if (semana?.inicio && semana?.fim) return { inicio: semana.inicio, fim: semana.fim };
+    return semanaSextaAQuinta(hojeIso);
   }
-  const y = year;
-  const m = month;
+  if (tipo === 'ciclo') {
+    const c = ciclo || cicloDoSalario(hojeIso);
+    return { inicio: c.inicio, fim: c.fim };
+  }
+  const ancora = semana?.inicio || ciclo?.inicio || hojeIso;
+  const partes = ancora ? String(ancora).split('-').map(Number) : [];
+  const y = year ?? partes[0];
+  const m = month ?? partes[1];
   const inicio = isoDePartes(y, m, 1);
   const ultimo = new Date(Date.UTC(y, m, 0)).getUTCDate();
   return { inicio, fim: isoDePartes(y, m, ultimo) };

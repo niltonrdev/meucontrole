@@ -75,6 +75,7 @@ describe('indicadores do ciclo (RN-09, RN-14, US-06)', () => {
     assert.equal(ind.disponivelPorDiaCentavos, Math.round(numerador / 16));
     assert.equal(ind.metaSemanaCentavos, ind.disponivelPorDiaCentavos * 7);
     assert.equal(ind.ciclo.proximoPagamento, '2026-11-26');
+    assert.equal(ind.cicloFechado, false);
   });
 
   it('destaca quando a média semanal real passa da meta', () => {
@@ -101,5 +102,54 @@ describe('indicadores do ciclo (RN-09, RN-14, US-06)', () => {
     const ind = indicadoresDoCiclo({ lancamentos, gastosPorMes: {}, hojeIso: '2026-11-10' });
     assert.equal(ind.acimaDaMeta, true);
     assert.ok(ind.diferencaMetaCentavos > 0);
+  });
+
+  it('ciclo passado troca saldo/dias/disponível por equivalentes do período fechado', () => {
+    const lancamentos = [
+      criarLancamento({
+        tipo: 'entrada',
+        data: '2026-10-29',
+        valorCentavos: 430000,
+        contaId: 'bb',
+        situacao: 'recebida',
+        origemEntrada: 'salario',
+        descricao: 'Salário sintético',
+      }),
+      criarLancamento({
+        tipo: 'saida',
+        data: '2026-11-10',
+        valorCentavos: 7000,
+        contaId: 'bb',
+        categoria: 'comida_fora',
+        formaPagamento: 'debito_pix_bb',
+        descricao: 'almoco',
+      }),
+      criarLancamento({
+        tipo: 'saida',
+        data: '2026-12-02',
+        valorCentavos: 50000,
+        contaId: 'bb',
+        categoria: 'outros',
+        formaPagamento: 'debito_pix_bb',
+        descricao: 'depois do ciclo',
+      }),
+    ];
+    const ind = indicadoresDoCiclo({
+      lancamentos,
+      gastosPorMes: {},
+      hojeIso: '2026-12-05',
+      dataRefIso: '2026-11-10',
+    });
+    assert.equal(ind.cicloFechado, true);
+    assert.equal(ind.ciclo.inicio, '2026-10-29');
+    assert.equal(ind.ciclo.fim, '2026-11-25');
+    assert.equal(ind.entradasCicloCentavos, 430000);
+    assert.equal(ind.gastosCicloCentavos, 7000);
+    assert.equal(ind.saldoAtualCentavos, null);
+    assert.equal(ind.diasAtePagamento, null);
+    assert.equal(ind.disponivelPorDiaCentavos, null);
+    assert.equal(ind.metaSemanaCentavos, null);
+    const dias = 28;
+    assert.equal(ind.mediaSemanalCentavos, Math.round(7000 / (dias / 7)));
   });
 });
